@@ -62,7 +62,7 @@ export function eventsOf(r) {
   return ev;
 }
 
-// 첫 화면(2026-11-10 사용자: 지역·구분·「접수 끝난 공고도 보기」만 심층 분석 위에 두고 나머지 목록은 모두 뺀다 — 날짜별 일정은 티스토리 달력, 분양가 비교는 「분양 시세비교」 목록)
+// 첫 화면(2026-11-10 사용자: 지역·구분·「접수 중인 공고만 보기」(2026-12-03 사용자 지시 — 예전 「접수 끝난 공고도 보기」를 뒤집음, 기본 꺼짐 = 전부 보임)만 심층 분석 위에 두고 나머지 목록은 모두 뺀다 — 날짜별 일정은 티스토리 달력, 분양가 비교는 「분양 시세비교」 목록)
 // 고르는 칸 번호는 site.css 고정 규칙과 맞춘다(g1 서울 … g4 지방, k1 분양, k2 무순위)
 export function openPage(list, today, res = {}, deeps = [], views = {}) {
   const opt = (name, id, label, on = false) => `<input type="radio" class="az-sr${on ? '' : ' az-x'}" name="${name}" id="${id}"${on ? ' checked' : ''}><label for="${id}" class="az-fc">${label}</label>`;
@@ -70,7 +70,7 @@ export function openPage(list, today, res = {}, deeps = [], views = {}) {
   return page([
     '<form class="az-front" action="#">',
     `<p class="az-flead">청약 공고마다 공고문과 주변 실거래로 단지를 하나씩 따져 봤습니다. <time class="az-fdate" datetime="${today}">${esc(today.replaceAll('-', '.'))} 기준</time>이고 매일 아침 다시 만듭니다.</p>`,
-    `<div class="az-fbar">${chips('az-g', '지역', ['전체', '서울', '경기', '인천', '지방'])}${chips('az-k', '구분', ['전체', '분양', '무순위'])}<label class="az-fck"><input type="checkbox" id="az-c" class="az-x">접수 끝난 공고도 보기</label></div>`,
+    `<div class="az-fbar">${chips('az-g', '지역', ['전체', '서울', '경기', '인천', '지방'])}${chips('az-k', '구분', ['전체', '분양', '무순위'])}<label class="az-fck"><input type="checkbox" id="az-c" class="az-x">접수 중인 공고만 보기</label></div>`,
     deepGrid(deeps, list, today, views),
     src(`날짜별 전체 청약 일정은 ${link(CAL_URL, '우리의 청약달력')}, 공고별 분양가와 주변 시세 비교는 ${link('https://auleezip.com/category/%EB%B6%84%EC%96%91-%EC%8B%9C%EC%84%B8%EB%B9%84%EA%B5%90/', '분양 시세비교')}에서 봅니다. 접수 일정은 입주자모집공고 기준이며 바뀔 수 있으니 신청 전 공고문을 확인하시기 바랍니다.`),
     '</form>',
@@ -110,8 +110,13 @@ export function saleList(list, today, res = {}, posts = {}, views = {}) {
 // 마감까지 남은 날(D-3)은 제목이 아니라 여기(2026-11-09 사용자)
 export const recLabel = (rc, today) => { const n = days(today, rc.start), end = rc.end || rc.start, left = days(today, end); return `${n > 0 ? (n === 1 ? '내일 접수 시작' : `${n}일 뒤 접수 시작`) : end === today ? '오늘 접수 마감' : `접수 중 · ${mdd(end)} 마감`} · ${left ? `D-${left}` : 'D-Day'}`; };
 const statusOf = (phases, today) => { const rc = receiptOf(phases); return !rc ? '' : closedOf(phases, today) ? '접수 마감' : recLabel(rc, today); };
-// 접수 중·곧 열리는 것 먼저(첫 접수일 순), 마감된 것은 뒤로
-const order = (r, today) => (!r ? 9e12 : (closedOf(r.phases, today) ? 5e12 : 0) + Date.parse(receiptOf(r.phases)?.start || '2999-01-01'));
+// 접수 중·곧 열리는 것 먼저(첫 접수일 오름차순), 다음 마감된 것(접수 끝난 날 내림차순 — 최근에 끝난 것부터. 2026-12-03 첫 화면 기본에 마감 글도 보이게 되어), 일정 자료 없는 글은 맨 뒤
+// 값의 크기: 열린 글 ≤ 3.3e13(2999년) < 마감 글 6.7e13~1e14 < 자료 없음 2e14
+const order = (r, today) => {
+  if (!r) return 2e14;
+  const rc = receiptOf(r.phases);
+  return closedOf(r.phases, today) ? 1e14 - Date.parse(rc?.end || rc?.start || '1970-01-01') : Date.parse(rc?.start || '2999-01-01');
+};
 const metaOf = (parts, status) => [...parts, status ? `<span class="az-status${status === '접수 마감' ? ' end' : ''}">${status}</span>` : ''].filter(Boolean).join(' · ');
 const listItem = (meta, title, link, excerpt, card) => `<li class="az-vitem az-wide"><div class="az-vtext"><p class="az-vmeta">${meta}</p><h2><a href="${esc(link)}">${esc(title)}</a></h2><p class="az-vex">${esc(excerpt)}</p></div>${card}</li>`;
 
@@ -127,8 +132,8 @@ const sortDeeps = (deeps, reg, today) => deeps.map((d) => [d, d.nos.map((n) => r
 export const deepGrid = (deeps, list, today, views = {}) => {
   const reg = Object.fromEntries(list.map((r) => [r.no, r]));
   const tags = (r) => (r ? ` data-g="${regionOf(r)}" data-k="${kindOf(r)}"${closedOf(r.phases, today) ? ' data-cl="1"' : ''}` : ' data-cl="1"');
-  // 휴대폰 LCP(2026-11-12 SEO 점검): 기본 화면(마감 숨김)에서 맨 위 카드의 그림만 바로 받는다
-  const sorted = sortDeeps(deeps, reg, today), lcp = sorted.find(([d, r]) => !tags(r).includes('data-cl') && views[d.key]?.url)?.[0];
+  // 휴대폰 LCP(2026-11-12 SEO 점검): 기본 화면에서 맨 위 카드의 그림만 바로 받는다. 2026-12-03부터 기본 화면에 마감 카드도 보여(「접수 중인 공고만 보기」 꺼짐) 마감 여부와 상관없이 정렬 맨 위의 그림 있는 카드
+  const sorted = sortDeeps(deeps, reg, today), lcp = sorted.find(([d]) => views[d.key]?.url)?.[0];
   return deeps.length ? `<section class="az-dgrid" aria-label="심층 분석 글"><ul>${sorted.map(([d, r]) => `<li${tags(r)}>${deepCard(d, r, views[d.key], d === lcp)}<p class="az-vmeta">${metaOf([r ? esc(areaOf(r)) : ''], r ? statusOf(r.phases, today) : '')}</p><h3><a href="${esc(d.link)}">${esc(d.title)}</a></h3></li>`).join('')}</ul><p class="az-dcount" aria-live="polite"><a href="${esc(DEEP_URL)}">전체 보기</a></p></section>` : '';
 };
 
