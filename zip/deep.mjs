@@ -6,6 +6,8 @@
 // node zip/deep.mjs --lint <키>       글 자료 점검: 숫자가 리포트·공고 자료에 있는지, 금지 표현, 가족 정보, 해요체
 // node zip/deep.mjs --verify <키>|all  공개된 글을 받아 화면에 남은 표시(** [[ ]] &#…;) 검수 — --publish 끝에 자동으로도 돈다
 // node zip/deep.mjs --draft <키>      임시글로 올림(미리보기 링크)    --publish <키>  사용자 승인 뒤 공개(그 뒤 node zip/publish.mjs --go --pages로 메인 갱신)
+//   --publish: 워드프레스에 올린 적 없는 새 글은 접수가 끝난 공고면 올리지 않고 exit 3(2026-12-13 사용자 「주 2~3편 풀기」). 주·하루 한도는 wp.mjs upsert가 본다
+// node zip/deep.mjs --queue [--all]   새 글 대기열(읽기만): 글 없는 리포트를 첫 접수일 순으로, 이번 주·오늘 남은 새 글 자리(zip/index_watch.mjs 한도)
 // 글 자료: { title, excerpt, card: [메인 카드 숫자 줄], blocks: [{h}|{p}|{ul}|{key}|{table:{head,rows}}|{note}|{grid:{cols,rows}}|{plan:[[구분,내용,상태]]}|{timeline:{kind:schedule|money|bars|trend}}|{view:공고번호}|{claims:{keep:[공고문과 맞는 주장 중 실을 것의 글귀]}}|{links:[[이름,주소]]}|{take}|{two:[{t,items}]}|{signals:{rows:[[지표,값,판정,해석]],src}}|{who:[[유형,판단]]}], sources: [[이름,주소]], market: [시군구코드(zip/market.mjs)] } — 쓰는 기준은 docs/deep-writing-guide.md
 // 본문 글자 안 [[r:글귀]] 위험(빨강)·[[y:]] 주의(노랑)·[[b:]] 핵심(파랑)·[[g:]] 유리(초록) 배경색 — 한 항목에 한두 곳, 글 전반에. 쓰면 글 맨 위에 색 뜻 안내가 붙는다
 // 리포트 속 분석 의견은 공고문과 맞춰 본 결과만 싣는다(전망 숫자·채널 평가는 옮기지 않는다). 채널·영상 이름·링크는 쓰지 않고 「공개된 분석 의견」으로 포괄한다(2026-10-30 사용자 결정).
@@ -16,7 +18,7 @@ import { esc } from '../posts/weekly.mjs';
 import { BANNED } from '../posts/check.mjs';
 import { loadData } from '../posts/weekly.mjs';
 import { noOf } from './deep_targets.mjs';
-import { wrap, planOf, liveDeep } from './post.mjs';
+import { wrap, planOf, liveDeep, closedOf, receiptOf } from './post.mjs';
 import { table, keyBox, note, src, chip, keepUnits } from './ui.mjs';
 import { won } from './timeline.mjs';
 
@@ -155,6 +157,16 @@ export async function resultPosts(items = []) {
   }
   return out;
 }
+// 접수 일정(2026-12-13 사용자 「주 2~3편 풀기」 — 접수가 끝나지 않은 공고만 새 글로). nos: 그 글의 공고번호들, d: 글 자료(없으면 null)
+// pub = 글 자료 receipt > data/deals.json 항목(예전 공개 시각 계산이 쓰던 일정). known = pub이 비면 일정 수집본(loadData 항목)에서 찾은 일정 —
+// 무순위·임대·새 APT 공고는 deals.json(시세 비교 자료)에 없어서다. 접수가 끝났는지와 --publish 공개 시각(planOf)은 known으로 본다(예전엔 pub이 비면 「바로」 공개됐다)
+export function phasesOf(nos, d, deals = [], sched = []) {
+  const pub = d?.receipt ? [{ k: 'sp', date: d.receipt }] : deals.filter((x) => nos.includes(x.no)).flatMap((x) => x.phases || []);
+  return { pub, known: pub.length ? pub : sched.filter((it) => nos.includes(noOf(it))).flatMap((it) => it.phases || []) };
+}
+const dealItems = async () => JSON.parse(await readFile(join(ROOT, 'data/deals.json'), 'utf8').catch(() => '{"items":[]}')).items || [];
+const schedItems = async () => (await loadData().catch((e) => { console.log(`일정 수집본을 못 받음(${String(e.message).split('\n')[0]}) — 무순위·임대 공고는 접수일 모름으로`); return { items: [] }; })).items || [];
+
 export async function allDeep() {
   const out = [];
   // youth-*: 청년안심주택, lh-*: LH 행복주택(2026-11-05)
@@ -596,6 +608,22 @@ if (process.argv[1]?.endsWith('deep.mjs')) {
       for (const [t, w] of [['[[l:어떤 단지|9]]', '없음'], ['[[l:어떤 단지|1]]', '자기 글'], ['[[l:어떤 단지|3]]', '공개된 글이 아님'], ['[[l:어떤 단지|4]]', '[종료]'], ['[[l:가|2]]', '2~30자'], ['[[l:여기를 보세요|2]]', '여기']]) assert.ok(bad(t).some((x) => x.includes(w)), `${t} ${bad(t)}`);
       assert.ok(bad('[[l:가나|2]] '.repeat(5)).some((x) => x.includes('5개')));
     }
+    { // 접수 일정(2026-12-13): 글 자료 receipt > deals.json > 일정 수집본. pub(공개 시각 계산)은 예전 그대로 deals.json까지만
+      const deals = [{ no: '1', phases: [{ k: 'sp', date: '2026-12-20' }] }], sched = [{ id: '1-1', phases: [{ k: 'p1', date: '2026-12-01' }] }, { id: '2-2', phases: [{ k: 'p1', date: '2026-12-01', end: '2026-12-02' }] }, { id: 'youth-9', phases: [{ k: 'p1', date: '2026-12-14', end: '2026-12-15' }, { k: 'win', date: '2026-12-16' }] }];
+      assert.deepEqual(phasesOf(['1'], {}, deals, sched), { pub: deals[0].phases, known: deals[0].phases });
+      assert.deepEqual(phasesOf(['1'], { receipt: '2026-11-16' }, deals, sched).known, [{ k: 'sp', date: '2026-11-16' }]);
+      assert.deepEqual(phasesOf(['2'], null, deals, sched), { pub: [], known: sched[1].phases }); // 무순위: deals.json에 없어 수집본에서
+      assert.equal(closedOf(phasesOf(['2'], null, deals, sched).known, '2026-12-03'), true);
+      assert.equal(closedOf(phasesOf(['2'], null, deals, sched).known, '2026-12-02'), false); // 접수 마지막 날까지는 열림
+      assert.deepEqual(receiptOf(phasesOf(['youth-9'], null, deals, sched).known), { start: '2026-12-14', end: '2026-12-15' });
+      assert.equal(receiptOf(phasesOf(['lh-7'], null, deals, sched).known), null); // 어디에도 없으면 접수일 모름
+      // 공개 시각도 known으로: deals.json에 없는 공고도 7일 전 06:00 예약, receipt가 먼저
+      const P = (nos, d, today) => planOf(phasesOf(nos, d, deals, sched).known, today, { lead: 7, time: '06:00' });
+      assert.deepEqual([P(['youth-9'], null, '2026-12-01').mode, P(['youth-9'], null, '2026-12-01').at], ['at', '2026-12-07 06:00']);
+      assert.equal(P(['youth-9'], null, '2026-12-08').mode, 'now'); // 7일 안
+      assert.equal(P(['youth-9'], { receipt: '2026-12-20' }, '2026-12-01').at, '2026-12-13 06:00'); // receipt가 수집본보다 먼저
+      assert.equal(P(['lh-7'], null, '2026-12-01').mode, 'now'); // 접수일 모름은 예전처럼 바로
+    }
     console.log('deep 점검 통과');
   } else if (process.argv.includes('--results')) {
     await updateResults(); // 청약홈 결과 받기 + 바뀐 글 다시 올리기(매일 publish.mjs --go 끝에서도 부른다)
@@ -623,6 +651,14 @@ if (process.argv[1]?.endsWith('deep.mjs')) {
     console.log('→', out);
   } else if (arg('--draft') || arg('--publish')) {
     const key = arg('--draft') || arg('--publish'), now = !!arg('--publish');
+    // 2026-12-13 사용자 「주 2~3편 풀기」: 워드프레스에 올린 적 없는 새 글(자료에 status 없음)은 접수가 끝난 공고면 공개하지 않는다. 이미 올라간 글 고치기는 그대로
+    const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+    { const d0 = await loadDeep(key), nos0 = Object.values(await folders()).find((n) => n.includes(key)) || [key];
+      if (now && d0 && !d0.status) {
+        const deals = await dealItems(), { pub } = phasesOf(nos0, d0, deals), known = pub.length ? pub : phasesOf(nos0, d0, deals, await schedItems()).known;
+        if (closedOf(known, today)) { console.log(`건너뜀 ${key}: 접수가 끝난 공고라 새 글로 올리지 않음(2026-12-13 사용자 「주 2~3편 풀기」)`); process.exit(3); }
+        if (!receiptOf(known)) console.log(`주의 ${key}: 접수일을 찾지 못함 — 접수가 끝났는지 확인하지 못하고 진행`);
+      } }
     const issues = await check(key);
     if (issues.length) { console.log(issues.join('\n')); process.exit(1); }
     const { upsert, uploadMedia } = await import('./wp.mjs');
@@ -637,10 +673,9 @@ if (process.argv[1]?.endsWith('deep.mjs')) {
     if (bad.length) { console.log(`올리기 전 검수 실패\n${bad.join('\n')}`); process.exit(1); }
     // 공개 시각(2026-10-30 사용자 결정): 첫 접수일 7일 전 06:00 예약, 그 시각이 지났으면 바로. 이미 공개된 글은 고쳐도 공개 그대로
     const d = await loadDeep(key), nos = Object.values(await folders()).find((n) => n.includes(key)) || [key];
-    const { items } = JSON.parse(await readFile(join(ROOT, 'data/deals.json'), 'utf8').catch(() => '{"items":[]}'));
-    const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
     // d.receipt: 청약홈 일정의 첫 접수가 사전청약 당첨자 몫일 때(시흥거모: 11.2 사전청약, 일반 청약자는 11.16 특별공급부터) 실제 첫 접수일을 글 자료에 적는다
-    const phases = d.receipt ? [{ k: 'sp', date: d.receipt }] : items.filter((x) => nos.includes(x.no)).flatMap((x) => x.phases || []);
+    // 2026-12-13: deals.json에 없는 공고(무순위·임대·새 APT)도 일정 수집본으로 7일 전 06:00 예약(예전엔 일정이 비어 「바로」). 수집본은 pub이 빌 때만 받는다
+    const deals = await dealItems(), { pub } = phasesOf(nos, d, deals), phases = pub.length ? pub : phasesOf(nos, d, deals, await schedItems()).known;
     const pl = now && d.status !== 'publish' ? planOf(phases, today, { lead: 7, time: '06:00' }) : { mode: 'now', why: '이미 공개된 글' };
     if (now) console.log(`공개 계획: ${pl.mode === 'at' ? `${pl.at} 예약` : '바로'} · ${pl.why}`);
     const o = await upsert(post, now && pl.mode === 'at' ? pl.at : null, now && pl.mode === 'now');
@@ -649,6 +684,38 @@ if (process.argv[1]?.endsWith('deep.mjs')) {
     console.log(`${o.ok ? '✓' : '✗'} ${o.status} ${o.link}${o.status === 'draft' || o.status === 'future' ? ` (미리보기 https://auleezip.com/?p=${o.id}&preview=true)` : ''}`);
     if (o.ok && o.status === 'publish') await verifyLive(o.link);
     if (o.ok && o.status === 'future') console.log(`게시 뒤 검수는 공개(${pl.at}) 뒤 매일 실행의 --verify all에서`);
+  } else if (process.argv.includes('--queue')) {
+    // 새 글 대기열(2026-12-13 사용자 「주 2~3편 풀기」, 읽기만 — 워드프레스에 쓰지 않는다): 리포트는 있는데 워드프레스에 올린 적 없는 글(아래 기본 목록의 「글 없음」·「글 자료만」).
+    // 접수 전·접수 중인 곳을 첫 접수일 순으로, 접수일 모름은 그 뒤, 접수가 끝난 곳은 수만(--all이면 목록도). 맨 위에 이번 주·오늘 남은 새 글 자리
+    const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10), iw = await import('./index_watch.mjs'), md = (s) => s.slice(5);
+    const hold = await iw.holdReason(), cap = await iw.releaseCap();
+    console.log(hold ? `새 글 보류 중: ${hold}` : cap ? `새 글 한도: ${[cap.weekly != null && `주 ${cap.weekly}편`, cap.daily != null && `하루 ${cap.daily}편`].filter(Boolean).join('·')}` : '새 글 한도 없음(보류도 한도도 없음)');
+    { // 이번 주·다음 주 자리(워드프레스 공개·예약 글 날짜). 보류 중이면 자리가 있어도 새 글은 안 올라간다
+      const { capCount } = await import('./wp.mjs'), left = (n, c) => (hold ? '보류 중' : c == null ? '한도 없음' : `남은 자리 ${Math.max(0, c - n)}편`);
+      const next = new Date(Date.parse(`${iw.weekOf(today).sun}T00:00:00Z`) + 864e5).toISOString().slice(0, 10);
+      try {
+        const u = await capCount(today), v = await capCount(next);
+        console.log(`이번 주(${md(u.mon)}~${md(u.sun)}) 공개·예약 ${u.week}편 · ${left(u.week, cap?.weekly)} / 오늘(${md(today)}) ${u.onDay}편 · ${left(u.onDay, cap?.daily)}`);
+        console.log(`다음 주(${md(v.mon)}~${md(v.sun)}) 공개·예약 ${v.week}편 · ${left(v.week, cap?.weekly)}`);
+        for (const p of [...u.posts, ...v.posts]) console.log(`  ${p.date.slice(5, 16).replace('T', ' ')} ${decodeURIComponent(p.slug)}`);
+      } catch (e) { console.log(`워드프레스 글 수를 못 셈: ${String(e.message).split('\n')[0]}`); }
+    }
+    const deals = await dealItems(), sched = await schedItems(), open = [], unknown = [], ended = [];
+    for (const [folder, nos] of Object.entries(await folders())) {
+      const d = await loadDeep(nos[0]);
+      if (d?.status || !(await stat(join(BASE, folder, '종합리포트.html')).catch(() => null))) continue;
+      const { known } = phasesOf(nos, d, deals, sched), r = receiptOf(known), row = { key: nos[0], folder, d, r, known };
+      (!r ? unknown : closedOf(known, today) ? ended : open).push(row);
+    }
+    open.sort((a, b) => a.r.start.localeCompare(b.r.start));
+    const line = ({ key, folder, d, r, known }) => {
+      const pl = r && planOf(known, today, { lead: 7, time: '06:00' }); // --publish와 같은 공개 시각(첫 접수 7일 전 06:00, 지났으면 바로)
+      return `  ${r ? `접수 ${r.start === r.end ? md(r.start) : `${md(r.start)}~${md(r.end)}`}${r.end < today ? '(끝남)' : r.start <= today ? '(접수 중)' : ''}` : '접수일 모름'} · ${key} ${folder} · ${d ? '글 자료 있음' : '글 자료 없음'}${pl ? ` · 공개 ${pl.mode === 'at' ? `${md(pl.at)} 예약` : '바로'}` : ''}`;
+    };
+    console.log(`\n새 글 대기열 — 접수 전·접수 중 ${open.length}곳(첫 접수일 순)${unknown.length ? ` + 접수일 모름 ${unknown.length}곳` : ''}`);
+    for (const x of [...open, ...unknown]) console.log(line(x));
+    console.log(`\n접수가 끝나 새 글로 올리지 않는 리포트 ${ended.length}곳${ended.length && !process.argv.includes('--all') ? ' (목록은 --queue --all)' : ''}`);
+    if (process.argv.includes('--all')) for (const x of ended.sort((a, b) => a.r.end.localeCompare(b.r.end))) console.log(line(x));
   } else {
     for (const [folder, nos] of Object.entries(await folders())) {
       const prog = await readFile(join(BASE, folder, '진행상황.txt'), 'utf8').catch(() => '');

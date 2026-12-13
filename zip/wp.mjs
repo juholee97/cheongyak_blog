@@ -75,6 +75,16 @@ export async function takeBudget() {
   return true;
 }
 
+// 천천히 풀기 한도 세기(index_watch.mjs capUse): 워드프레스의 공개·예약 글 중 day(KST 'YYYY-MM-DD')가 든 주(월~일)에 놓인 글.
+// 워드프레스 date는 사이트 시간(KST, date_gmt + 9시간 — 2026-12-13 글 1005로 확인)이고 after·before도 그 시간으로 거른다(after·before는 경계를 빼서 앞뒤로 1초씩 넓힌다)
+export const kstToday = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+export async function capCount(day) {
+  const { weekOf, capUse } = await import('./index_watch.mjs'), { mon, sun } = weekOf(day);
+  const after = new Date(Date.parse(`${mon}T00:00:00Z`) - 1e3).toISOString().slice(0, 19), before = new Date(Date.parse(`${sun}T00:00:00Z`) + 864e5).toISOString().slice(0, 19);
+  const list = await wp(`posts?status=publish,future&after=${after}&before=${before}&per_page=100&_fields=id,date,slug&context=edit`);
+  return { ...capUse(list.map((p) => p.date), day), posts: list };
+}
+
 // 저장 표시 지문 재료. post.wpSlug(워드프레스 주소, 2026-11-16)는 있을 때만 넣는다 — 없는 글은 예전과 한 글자도 같아야 공개 글이 한꺼번에 다시 저장되지 않는다(publish.mjs --check)
 export const sigOf = (post, at, now) => [post.title, post.html, post.excerpt, post.tags, post.categories, post.featured, at, now, ...(post.wpSlug ? [post.wpSlug] : [])];
 export const sendSlug = (post) => post.wpSlug || post.slug; // 워드프레스에 보내는 주소
@@ -90,6 +100,15 @@ export async function upsert(post, at, now = false) {
   if (heldNew(post.slug, old?.status)) { console.log(`미룸 ${post.slug}: 새 공고 시세 비교 글은 따로 올리지 않음(2026-11-15 멈추기)`); return { id: old?.id ?? null, link: old?.link || '', status: 'stopped', ok: false }; }
   // 서치 콘솔 비율이 오르면 새 글만 멈춘다(zip/index_watch.mjs). 임시글(at·now 없음)과 기존 글 고치기는 막지 않는다
   if (!old && (at || now)) { const hold = await (await import('./index_watch.mjs')).holdReason(); if (hold) { console.log(`새 글 보류 ${post.slug}: ${hold}`); return { id: null, link: '', status: 'held', ok: false }; } }
+  // 천천히 풀기(2026-12-13 사용자 「주 2~3편 풀기」): --release … --weekly·--daily로 푼 동안 새 공개 글은 공개되는 날의 주(월~일)·그날 한도까지만.
+  // 임시글로 먼저 올려 둔 글을 처음 공개·예약하는 것도 새 글로 센다(deep.mjs --draft 뒤 --publish). 이미 공개·예약된 글 고치기는 세지 않는다
+  if ((!old || old.status === 'draft') && (at || now)) {
+    const iw = await import('./index_watch.mjs'), cap = await iw.releaseCap();
+    if (cap) {
+      const today = kstToday(), full = iw.capBlock(await capCount(at ? at.slice(0, 10) : today), cap, today);
+      if (full) { console.log(`새 글 보류 ${post.slug}: ${full}`); return { id: old?.id ?? null, link: old?.link || '', status: 'held', ok: false }; }
+    }
+  }
   // 일괄 수정 속도 제한(2026-11-11 사용자: 일괄 수정에도 색인에서 빠지지 않게). 11.9~10에 이틀 동안 공개 글을 440번 고친 뒤 다시 크롤링된 글이 색인에서 빠졌다.
   // 이미 공개된 글은 하루 UPDATE_CAP번까지만 고치고, 넘친 글은 고치지 않고 넘긴다(저장 표시를 안 남기므로 다음 날 같은 작업이 다시 시도해 며칠에 나뉜다).
   // 제목이 바뀌는 수정([종료] 표시, 옛 [신청마감] 떼기)과 post.urgent(청약 결과 숫자)는 한도와 관계없이 바로 고친다

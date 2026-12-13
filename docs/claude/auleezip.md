@@ -24,6 +24,7 @@
 
 ## 공개 시점 (`zip/post.mjs` `planOf`, 2026-10-30)
 - 심층 분석 글만 첫 접수일(특별공급·1순위 중 이른 날) 7일 전 06:00 예약. 그 시각이 지났으면 바로. 이미 공개된 글은 고쳐도 공개 그대로. 06:00인 이유는 07:00 매일 실행이 그날 첫 화면에 연결하기 때문.
+- 접수일은 `deep.mjs` `phasesOf`: 글 자료 `receipt` > `data/deals.json` > 일정 수집본(`loadData`). 2026-12-13부터 deals.json에 없는 무순위·임대·새 APT 공고도 수집본 일정으로 예약한다(예전엔 일정이 비어 바로 공개됐다). 어디에도 접수일이 없으면 바로.
 - 청약홈 일정의 첫 접수가 사전청약 당첨자 몫이면 글 자료 `receipt`에 실제 첫 접수일을 적는다. 임대 글은 `receipt` 필수.
 - 예약 글은 `data/zip_deep/<키>.json`에 status future + at. 예약 글을 바로 공개할 땐 `wp.mjs upsert`가 날짜를 지금으로 바꿔 보낸다.
 
@@ -38,6 +39,8 @@
 - `APT_NEW_HOLD = true` — 새 `apt-` 글을 만들거나 공개하지 않음(상태 `stopped`). 풀려면 `false`와 `--check` 줄.
 - `zip/stage.mjs` `UNSTAMP_FROM = 9999-12-31` — 옛 「[신청마감]」 떼기 미룸(`unstampHeld`). 색인 회복 확인 뒤 사용자가 날짜를 넣는다. 그날 `publish.mjs --check`의 `unstampHeld` 줄도 고친다.
 - 색인 감시 `zip/index_watch.mjs` — 「크롤링됨 - 현재 색인이 생성되지 않음」 비율이 오르면 `wp.mjs upsert`가 새 공개 글을 멈춘다(`held`). `--release`는 사용자만.
+  - 천천히 풀기(2026-12-13 사용자 「주 2~3편 풀기」): `--release 이유 --weekly 3 --daily 1`은 마지막 장부 줄에 한도를 적고(그냥 `--release`는 한도 없이 다 풂, 가장 최근 `released` 줄이 기준 — `capFrom`), 그동안 `upsert`가 새 공개·예약 글(워드프레스에 없거나 임시글뿐인 글)을 공개되는 날이 든 주(월~일 KST)·그날의 워드프레스 공개·예약 글 수로 센다(`capCount` → `capBlock`). 넘치면 「새 글 보류 <slug>: 이번 주(MM-DD~MM-DD) 새 글 3편을 다 씀」(또는 「오늘(MM-DD) 새 글 1편」)과 `held`. 이미 공개·예약된 글 고치기는 세지 않는다. 다음 장부 줄에서 비율이 다시 오르면 `holdFrom`이 다시 멈춘다. 상태 줄 `node zip/index_watch.mjs`에 「보류 해제: 이유 · 새 글 주 3편·하루 1편」.
+  - 접수가 끝난 공고는 새 심층 분석 글로 올리지 않는다: `deep.mjs --publish`가 워드프레스에 올린 적 없는 글(자료에 `status` 없음)이면 접수 일정(`phasesOf` — 자료 `receipt` > `data/deals.json` > 일정 수집본, 공개 시각 `planOf`도 같은 일정)으로 `closedOf`를 보고 「건너뜀 <키>: 접수가 끝난 공고라 …」, 종료 코드 3. 고를 순서·남은 자리는 `node zip/deep.mjs --queue`(읽기만).
 - 바뀐 게 없는 글·페이지는 다시 보내지 않는다(`data/zip_wp_state.json`, `ZIP_FORCE=1`로 강제). 시세 비교 글 「함께 보면 좋은 글」은 처음 고른 2편으로 고정(`data/zip_more.json`). 청약 결과는 보이는 표가 바뀐 글만 반영 대기에 적는다(`resultsChanged`, 지금은 다시 올리지 않음).
 
 ## 제목 단계 표시 (`zip/stage.mjs`, 장부 `data/zip_stage.json`)
