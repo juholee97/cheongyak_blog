@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { build, render, autoSummary, draftOf, deepUrl, linkKey, pickDeepLinks, pickHighlights } from './weekly.mjs';
+import { build, render, autoSummary, draftOf, deepUrl, linkKey, pickDeepLinks, pickHighlights, offKeyboard } from './weekly.mjs';
 import { checkDraft } from './check.mjs';
 
 const base = { updatedAt: '2026-10-22T06:00:00+09:00' };
@@ -99,8 +99,12 @@ assert.ok(ph.indexOf('이번 주 짚어 볼 곳') < ph.indexOf('이번 주 접�
 assert.ok(ph.includes('청약을 권하는 목록이 아니라'));
 assert.ok(ph.includes('주 첫날인 11.02(월)에 2곳의 접수가 끝나요(이날 하루만 받는 곳 1곳, 앞 주부터 이어진 곳 1곳)'));
 assert.ok(ph.includes('공급 세대수 상위 두 곳은 규모가 비슷해요') && ph.includes('세대수가 수집 자료에 없는 2곳은 비교에서 뺐어요'));
-assert.ok(ph.includes('1·2순위 청약과 달리 앞선 청약 뒤 남은 세대를') && ph.includes('. 신청 자격을 사업주체가')); // 둘째 종류 줄은 말머리 없이
+assert.ok(ph.includes('1, 2순위 청약과 달리 앞선 청약 뒤 남은 세대를') && ph.includes('. 신청 자격을 사업주체가')); // 둘째 종류 줄은 말머리 없이
 assert.ok(ph.includes('(11.12(목)까지)') && /표본 자이 0\d번<\/a>\(500세대\)/.test(ph) && /표본 자이 0\d번<\/a>\(480세대\)/.test(ph)); // 이름이 같은 두 공고는 상자 번호로
+// 칸 문장은 키보드 글자만(2026-12-14 사용자 규칙): 가운뎃점·「」·화살표 없이(단지명은 수집본 그대로라 뺀다)
+const kbBox = (html) => pdata.items.reduce((t, it) => t.split(it.name).join(' '), (html.match(/<h2 style="font-weight:700">이번 주 짚어 볼 곳<\/h2>[\s\S]*?<\/ul>/) || [''])[0].replace(/<[^>]+>/g, ' '));
+assert.deepEqual(offKeyboard(kbBox(ph)), []);
+assert.ok(ph.includes('시군구로 보면') && !ph.includes('시·군·구'));
 // 글 안 링크마다 그 번호 상자 제목에 id가 하나씩, 링크 없는 상자엔 id 없음
 const hrefs = [...new Set([...ph.matchAll(/href="#(box-\d\d)"/g)].map((m) => m[1]))], idsIn = [...ph.matchAll(/<h3 id="(box-\d\d)"/g)].map((m) => m[1]);
 assert.deepEqual(idsIn.sort(), hrefs.sort());
@@ -110,7 +114,7 @@ const lead = (items) => { const w2 = build({ ...base, items }, '2026-11-02'); re
 assert.ok(lead([pa, { ...pf, units: 200 }, pb]).includes('1위가 2위의 두 배를 넘어요'));
 assert.ok(lead([pa, { ...pf, region: '서울', district: '강남구', units: 300 }]).includes('상위 두 곳은 모두 서울 강남구에 있어요'));
 assert.ok(lead([pb, { ...pb, id: 'pb2', name: '수원 무순위 2', units: 20 }]).includes('주 첫날인 11.02(월)에 접수가 끝나는 2곳은 모두 이날 하루만 받아요'));
-assert.ok(lead([{ ...pa, units: 300 }, { ...pf, region: '경기', district: '용인시', units: 200 }, { ...pb, units: 100 }]).includes('상위 세 곳은 모두 수도권(서울·경기·인천)이에요'));
+assert.ok(lead([{ ...pa, units: 300 }, { ...pf, region: '경기', district: '용인시', units: 200 }, { ...pb, units: 100 }]).includes('상위 세 곳은 모두 수도권(서울, 경기, 인천)이에요'));
 // 2줄 미만이면 칸 없음(옵션을 켜도 예전 본문)
 const lone = { ...base, items: [P({ id: 'z', name: '혼자', kind: '행복주택', phases: [{ k: 'p1', date: '2026-11-03' }] })] };
 assert.deepEqual(pickHighlights(build(lone, '2026-11-02')), []);

@@ -26,6 +26,12 @@ export const mdKo = (s) => `${+s.slice(5, 7)}월 ${+s.slice(8, 10)}일`; // 10�
 export const full = (s) => `${s.slice(0, 4)}.${s.slice(5, 7)}.${s.slice(8, 10)} (${dow(s)})`; // 2026.10.26 (월)
 // 기간 표기. 시작·끝 연도가 다르면 연도까지 쓴다("9.12 ~ 9.12"처럼 보이지 않게)
 export const span = (p, f = md) => (!p.end ? f(p.date) : p.end.slice(0, 4) !== p.date.slice(0, 4) ? `${full(p.date)} ~ ${full(p.end)}` : `${f(p.date)} ~ ${f(p.end)}`);
+// 키보드 글자만(2026-12-14 사용자 규칙 — 새 글·보강 글): 한글·영문·숫자·공백·줄바꿈과 한국어 키보드 숫자줄·시프트로 바로 치는 ASCII 기호(! " # $ % & ' ( ) * + , - . / : ; < = > ? @ [ ] ^ _ ` { | } ~)만.
+// 원 숫자·화살표·가운뎃점·「」·긴 줄표·×÷≈·※✔·㎡·말줄임표는 쓰지 않는다 — 단계·위계는 들여쓰기·굵게·글자 색으로
+export const OFF_KEYBOARD = /[^\x20-\x7E\n가-힣ㄱ-ㅣ]/g;
+export const offKeyboard = (s) => [...new Set(String(s ?? '').match(OFF_KEYBOARD) || [])];
+// 남이 정한 글자(다른 글 제목 등)를 키보드 글자로 옮길 때만 쓴다. 손으로 쓰는 본문은 초안에서 직접 고친다
+export const toKeyboard = (s) => String(s ?? '').replace(/[「」『』“”]/g, '"').replace(/[‘’]/g, "'").replace(/\s*[·ㆍ]\s*/g, ', ').replace(/\s*[—–]\s*/g, ' - ').replace(/…/g, '...').replace(/\s*×\s*/g, ' x ').replace(/\s*→\s*/g, ' > ').replace(/㎡/g, '제곱미터');
 export const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 // 글 머리 목차(2026-10-27): 소제목(h2 id)으로 바로 가는 링크 — 휴대폰에서 긴 글 훑기, 검색 결과의 소제목 바로가기용. 편집기가 id·#링크를 남기는 것 실측
 export const toc = (xs) => `<div style="border:1px solid ${C.line};border-radius:12px;padding:14px 18px;margin:16px 0"><p style="margin:0 0 6px;font-size:13px;font-weight:700;color:${C.muted}">이 글의 순서</p><ol style="margin:0;padding-left:20px">${xs.map((x) => `<li><a href="#${x.id}">${esc(x.t)}</a></li>`).join('')}</ol></div>`;
@@ -228,7 +234,7 @@ function picksHtml(w, picks) {
       const lead = x1.it.district && where(x1.it) === where(x2.it) ? `공급 세대수 상위 두 곳은 모두 ${esc(where(x1.it))}에 있어요`
         : x1.it.units >= 2 * x2.it.units ? '공급 세대수는 1위가 2위의 두 배를 넘어요'
         : x2.it.units * 1.1 >= x1.it.units ? '공급 세대수 상위 두 곳은 규모가 비슷해요'
-        : metro.every(Boolean) ? `공급 세대수 상위 ${n} 곳은 모두 수도권(서울·경기·인천)이에요`
+        : metro.every(Boolean) ? `공급 세대수 상위 ${n} 곳은 모두 수도권(서울, 경기, 인천)이에요`
         : !metro.some(Boolean) ? `공급 세대수 상위 ${n} 곳은 모두 수도권 밖에 있어요`
         : xs.every((x) => x.it.kind === x1.it.kind) ? `공급 세대수 상위 ${n} 곳은 모두 ${esc(x1.it.kind)} 공고예요`
         : '공급 세대수가 많은 곳부터 보면 이래요';
@@ -236,25 +242,25 @@ function picksHtml(w, picks) {
     } else if (p.rule === 'kind' && PICK_KINDS[p.kind]) {
       const xs = got(p.ids);
       if (!xs.length) continue;
-      const vs = kindLines++ ? '' : '1·2순위 청약과 달리 '; // 둘째 종류 줄은 같은 말머리를 되풀이하지 않는다
+      const vs = kindLines++ ? '' : '1, 2순위 청약과 달리 '; // 둘째 종류 줄은 같은 말머리를 되풀이하지 않는다. 칸 안 문장은 키보드 글자만(2026-12-14 — 가운뎃점 대신 쉼표, 시·군·구는 시군구)
       const m = xs.filter((x) => METRO.includes(x.it.region)).length;
       const tail = xs.length === 1 ? '' : m === xs.length ? ` ${xs.length}곳 모두 수도권이에요.` : !m ? ' 모두 수도권 밖에 있어요.' : ` 수도권 ${m}곳, 수도권 밖 ${xs.length - m}곳이에요.`;
       lines.push(xs.length === 1 ? `${esc(p.kind)} 공고가 한 곳 있어요: ${names(xs, 1)}. ${vs}${PICK_KINDS[p.kind]}.` : `${esc(p.kind)} ${xs.length}곳(${names(xs, 2)})은 ${vs}${PICK_KINDS[p.kind]}.${tail}`);
     } else if (p.rule === 'district') {
       const gs = (p.groups || []).map((g) => ({ area: g.area, xs: got(g.ids) })).filter((g) => g.xs.length >= 2);
       if (!gs.length) continue;
-      const rest = (from) => (gs.length > from ? ` 그 밖에 ${gs.slice(from, from + 3).map((g) => `${esc(g.area)} ${g.xs.length}곳`).join(', ')}${gs.length > from + 3 ? ` 외 ${gs.length - from - 3}개 시·군·구` : ''}에서도 접수가 겹쳐요.` : '');
+      const rest = (from) => (gs.length > from ? ` 그 밖에 ${gs.slice(from, from + 3).map((g) => `${esc(g.area)} ${g.xs.length}곳`).join(', ')}${gs.length > from + 3 ? ` 외 ${gs.length - from - 3}개 시군구` : ''}에서도 접수가 겹쳐요.` : '');
       const top = gs.filter((g) => g.xs.length === gs[0].xs.length);
       if (gs.length === 1 && gs[0].xs.length === 2) lines.push(`같은 ${esc(gs[0].area)}에서 이번 주 접수하는 곳이 두 곳이에요: ${names(gs[0].xs, 2, () => '')}.`);
-      else if (top.length === 1) lines.push(`시·군·구로 보면 ${esc(gs[0].area)}에서 접수가 ${gs[0].xs.length}곳 겹쳐요: ${names(gs[0].xs, 3, () => '')}.${rest(1)}`);
-      else lines.push(`시·군·구로 보면 ${top.slice(0, 2).map((g) => `${esc(g.area)}(${names(g.xs, 2, () => '')})`).join(', ')}에 ${top[0].xs.length}곳씩 접수가 겹쳐요.${rest(Math.min(top.length, 2))}`);
+      else if (top.length === 1) lines.push(`시군구로 보면 ${esc(gs[0].area)}에서 접수가 ${gs[0].xs.length}곳 겹쳐요: ${names(gs[0].xs, 3, () => '')}.${rest(1)}`);
+      else lines.push(`시군구로 보면 ${top.slice(0, 2).map((g) => `${esc(g.area)}(${names(g.xs, 2, () => '')})`).join(', ')}에 ${top[0].xs.length}곳씩 접수가 겹쳐요.${rest(Math.min(top.length, 2))}`);
     }
   }
   if (lines.length < 2) return { html: '', ids: new Set() };
   return {
     ids,
     html: `<h2 style="font-weight:700">이번 주 짚어 볼 곳</h2>
-<p style="font-size:13px;color:${C.muted};margin:0 0 8px">청약을 권하는 목록이 아니라, 접수 마감일·공급 세대수·공고 종류·위치처럼 공고에 적힌 값으로 골라 정리한 거예요. 단지 이름을 누르면 아래 단지별 일정으로 가요.</p>
+<p style="font-size:13px;color:${C.muted};margin:0 0 8px">청약을 권하는 목록이 아니라, 접수 마감일, 공급 세대수, 공고 종류, 위치처럼 공고에 적힌 값으로 골라 정리한 거예요. 단지 이름을 누르면 아래 단지별 일정으로 가요.</p>
 <ul>
 ${lines.map((l) => `<li>${l}</li>`).join('\n')}
 </ul>`,

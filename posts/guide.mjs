@@ -4,7 +4,7 @@
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { join, basename } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { esc, C, TH, TD, IMG, DISCLAIMER, toc } from './weekly.mjs';
+import { esc, C, TH, TD, IMG, DISCLAIMER, toc, offKeyboard, toKeyboard } from './weekly.mjs';
 import { BANNED } from './check.mjs';
 import { renderPngs, searchThumbHtml } from './card.mjs';
 import { ROOT } from '../tistory/common.mjs';
@@ -16,8 +16,19 @@ ${t.rows.map((r) => `<tr>${r.map((c, i) => `<td ${TD}>${i === 0 ? `<span style="
 </tbody></table></div>`;
 const foot = (s) => `<p style="font-size:13px;color:${C.muted}">${esc(s)}</p>`;
 
-// draft: { type:'guide', category, title, subtitle, tags, intro:[문장], sections:[{h, notes:[문장], table:{head,rows}, foot}], sources:[{name,url}], checked, factsDoc, images }
+// notes 항목: 문자열(예전 그대로 <p>) 또는 { t, depth, bold, color } — 단계·위계를 기호 대신 들여쓰기(depth 1~3, 한 단계 20px — 단계 줄끼리는 위아래 4px로 붙여 한 묶음으로 보이게)·굵게·글자 색(C의 이름)으로(2026-12-14)
+export const noteText = (n) => (typeof n === 'string' ? n : n?.t ?? '');
+const note = (n) => {
+  if (typeof n === 'string') return `<p>${esc(n).replace(/\n/g, '<br>')}</p>`; // 문단 안 줄바꿈: 문자열의 \n
+  const body = esc(n.t).replace(/\n/g, '<br>');
+  const look = [n.bold && 'font-weight:700', n.color && C[n.color] && `color:${C[n.color]}`].filter(Boolean).join(';');
+  return `<p${n.depth ? ` style="margin:4px 0 4px ${n.depth * 20}px"` : ''}>${look ? `<span style="${look}">${body}</span>` : body}</p>`;
+};
+
+// draft: { type:'guide', category, title, subtitle, tags, intro:[문장], sections:[{h, notes:[문장|{t,depth,bold,color}], table:{head,rows}, foot}], sources:[{name,url}], checked, factsDoc, images, keyboardOnly }
+// keyboardOnly(2026-12-14 사용자 규칙, 새 글·보강 글): 본문은 키보드 글자만 — 검수가 막고, 렌더가 붙이는 글자(출처 구분점·※·관련 글 제목)도 키보드 글자로. 없으면 예전 그대로
 export function render(d) {
+  const kb = !!d.keyboardOnly;
   const out = [];
   if ((d.images || []).some((i) => i.key === 'thumb')) out.push(IMG('thumb'));
   // 한 줄 팁!(answer, 10-27까지 「한 줄 답」): 제목이 묻는 것에 바로 답하는 1~2문장 — 검색 AI 답변이 인용하기 쉬운 첫 문단(2026-10-25)
@@ -27,19 +38,21 @@ export function render(d) {
   if (heads.length >= 3) out.push(toc(heads));
   for (const [i, s] of d.sections.entries()) {
     out.push(`<h2 id="sec-${i + 1}" style="font-weight:700">${esc(s.h)}</h2>`);
-    (s.notes || []).forEach((n) => out.push(`<p>${esc(n).replace(/\n/g, '<br>')}</p>`)); // 문단 안 줄바꿈: 문자열의 \n(예시 칸의 단계 목록 — 휴대폰에서 표는 가로로 밀어야 해서, 2026-12-14)
+    (s.notes || []).forEach((n) => out.push(note(n))); // 예시 칸의 단계 목록은 표 대신 문단(휴대폰에서 표는 가로로 밀어야 해서, 2026-12-14)
     if (s.table) out.push(table(s.table));
     if (s.foot) out.push(foot(s.foot));
   }
   // 자주 묻는 질문(faq): 실제 검색 문장 같은 질문 + 1~2문장 답
   if (d.faq?.length) out.push(`<h2 id="faq" style="font-weight:700">자주 묻는 질문</h2>\n${d.faq.map((x) => `<h3 style="font-weight:700">Q. ${esc(x.q)}</h3>\n<p>${esc(x.a)}</p>`).join('\n')}`);
-  if (d.related?.length) out.push(`<h2 style="font-weight:700">함께 보면 좋은 글</h2>\n<ul>${d.related.map((r) => `<li><a href="${esc(r.url)}">${esc(r.title)}</a></li>`).join('')}</ul>`);
-  out.push(`<p style="font-size:13px;color:${C.muted}">출처(확인일 ${esc(d.checked)}): ${d.sources.map((x) => `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.name)}</a>`).join(' · ')} · 제도 요건 정리이며 대출·청약 권유가 아닙니다. 실제 대상·한도는 기관 심사로 정해집니다.</p>`);
-  out.push(`<p style="font-size:13px;color:${C.muted}">※ ${DISCLAIMER}</p>`);
+  if (d.related?.length) out.push(`<h2 style="font-weight:700">함께 보면 좋은 글</h2>\n<ul>${d.related.map((r) => `<li><a href="${esc(r.url)}">${esc(kb ? toKeyboard(r.title) : r.title)}</a></li>`).join('')}</ul>`); // 다른 글 제목은 그 글 그대로 두고 링크 글자만 옮긴다
+  const srcs = d.sources.map((x) => `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.name)}</a>`);
+  out.push(kb ? `<p style="font-size:13px;color:${C.muted}">출처(확인일 ${esc(d.checked)}): ${srcs.join(', ')}. 제도 요건 정리이며 대출, 청약 권유가 아닙니다. 실제 대상과 한도는 기관 심사로 정해집니다.</p>`
+    : `<p style="font-size:13px;color:${C.muted}">출처(확인일 ${esc(d.checked)}): ${srcs.join(' · ')} · 제도 요건 정리이며 대출·청약 권유가 아닙니다. 실제 대상·한도는 기관 심사로 정해집니다.</p>`);
+  out.push(`<p style="font-size:13px;color:${C.muted}">${kb ? '' : '※ '}${DISCLAIMER}</p>`);
   return out.join('\n');
 }
 
-const secText = (s) => [s.h, ...(s.notes || []), s.foot || '', ...(s.table ? [...s.table.head.flat(), ...s.table.rows.flat(2)] : [])];
+const secText = (s) => [s.h, ...(s.notes || []).map(noteText), s.foot || '', ...(s.table ? [...s.table.head.flat(), ...s.table.rows.flat(2)] : [])];
 const textOf = (d) => [d.title, d.subtitle, d.thumbTitle, d.answer, ...(d.faq || []).flatMap((x) => [x.q, x.a]), ...(d.thumbStats || []).flat(), ...(d.intro || []), ...d.sections.flatMap(secText)].filter(Boolean).join('\n');
 const numsOf = (t) => new Set(t.replace(/,/g, '').match(/\d+(\.\d+)?/g) || []);
 
@@ -78,7 +91,33 @@ export async function checkGuide(d) {
   const plain = textOf({ ...d, sections: d.sections.filter((s) => !s.calc) }).split('기관추천').join('기관');
   for (const m of numsOf(plain)) if (!nums.has(m)) issues.push(`숫자 "${m}"가 근거 문서(${d.factsDoc})에 없습니다`);
   d.sections.filter((s) => s.calc).forEach((s) => issues.push(...checkCalc(s, nums)));
+  issues.push(...checkNotes(d));
+  if (d.keyboardOnly) issues.push(...checkKeyboard(d));
   return issues;
+}
+
+// notes 객체 항목: depth 1~3, color는 C의 이름만(예전 문자열 항목은 그대로 통과)
+export function checkNotes(d) {
+  const issues = [];
+  d.sections.forEach((s) => (s.notes || []).forEach((n) => {
+    if (typeof n === 'string') return;
+    const at = `「${s.h}」 문단 "${noteText(n).slice(0, 20)}"`;
+    if (typeof n?.t !== 'string' || !n.t) issues.push(`${at}: t(글)가 없습니다`);
+    if (n?.depth !== undefined && ![0, 1, 2, 3].includes(n.depth)) issues.push(`${at}: depth는 0~3`);
+    if (n?.color !== undefined && !C[n.color]) issues.push(`${at}: 색 "${n.color}"은 C(${Object.keys(C).join(', ')})에 없습니다`);
+    const extra = Object.keys(n || {}).filter((k) => !['t', 'depth', 'bold', 'color'].includes(k));
+    if (extra.length) issues.push(`${at}: 모르는 칸 ${extra.join(', ')}`);
+  }));
+  return issues;
+}
+
+// 키보드 글자만(keyboardOnly): 다시 그린 본문의 글자 전부(제목·태그·썸네일 글자는 본문이 아니라 제외). 글자마다 몇 곳인지와 첫 자리를 알려 준다
+export function checkKeyboard(d) {
+  const text = render(d).replace(/<br>/g, '\n').replace(/<[^>]+>/g, ' ').replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+  return offKeyboard(text).map((ch) => {
+    const n = text.split(ch).length - 1, i = text.indexOf(ch);
+    return `키보드로 바로 치지 않는 글자 "${ch}"(U+${ch.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}) ${n}곳 — 예: …${text.slice(Math.max(0, i - 15), i + 15).replace(/\s+/g, ' ')}…`;
+  });
 }
 
 // 관련 글: posts/related.json(slug → 관련 slug) 중 이미 발행된 글만 링크. 발행 주소는 RSS에서 제목으로 찾아 posts/published.json에 쌓는다(RSS는 최근 글만 보여 줘서)

@@ -11,6 +11,7 @@
 - 검색용 썸네일(`card.mjs` `searchThumbHtml`): 가운데 630×630 안에 카테고리·제목 두 줄·노란 핵심 숫자. 카테고리 색 — 청약가이드 파랑, 대출·정책 초록, 분양분석 보라, 청약일정 남색. 첫 그림이 대표 이미지. 로고 원본 `skin/images/logo.svg`.
 - 요약·소개 문장은 한 문단으로(자동 요약·검색 설명에서 문장이 붙지 않게).
 - 면책 문구 `DISCLAIMER`(`posts/weekly.mjs`)는 우리의 집과 같이 쓴다.
+- **키보드 글자만(2026-12-14 사용자):** 새 글·보강 글은 초안에 `keyboardOnly: true` — 본문은 한글·영문·숫자와 키보드 숫자줄·시프트로 치는 ASCII 기호만(원 숫자·화살표·가운뎃점·「」·긴 줄표·×·≈·※·㎡ 금지, 법령 이름은 ""). 단계·위계는 기호 대신 notes 객체 `{t, depth, bold, color}`(들여쓰기·굵게·`C` 색)로. 검수 `checkKeyboard`(`posts/guide.mjs`), 허용 글자 `OFF_KEYBOARD`(`posts/weekly.mjs`). 주간 「이번 주 짚어 볼 곳」 칸도 같은 규칙(그 밖 주간 본문은 아직 예전 그대로).
 
 ## 주간 청약 일정 글
 - 절차는 `.claude/skills/weekly-post/SKILL.md`, 설계는 `docs/weekly-post-design.md`.

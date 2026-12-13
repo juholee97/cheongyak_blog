@@ -3,7 +3,7 @@
 // 3) 투자 권유·과장 표현 없음 4) 출처·기준일시·면책 문구 있음
 import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
-import { draftOf, build, DISCLAIMER, updatedLabel, deepUrl, pickHighlights } from './weekly.mjs';
+import { draftOf, build, DISCLAIMER, updatedLabel, deepUrl, pickHighlights, offKeyboard } from './weekly.mjs';
 
 export const BANNED = ['추천', '강추', '로또', '무조건', '대박', '반드시 넣', '꼭 넣', '오른다', '오를', '시세차익', '수익', '투자 가치', '투자가치', '놓치면 후회', '안전한 투자', '확실'];
 
@@ -23,6 +23,12 @@ export function checkDraft(draft, data) {
     const pids = (Array.isArray(draft.picks) ? draft.picks : []).flatMap((p) => [...(p.ids || []), ...(p.groups || []).flatMap((g) => g.ids || [])]);
     pids.filter((id) => !rid.has(id)).forEach((id) => issues.push(`짚어 볼 곳의 단지가 이번 주 접수 단지가 아닙니다: ${id}`));
     if (JSON.stringify(draft.picks) !== JSON.stringify(pickHighlights(wk))) issues.push('짚어 볼 곳이 규칙(마감일·세대수·공고 종류·시·군·구)으로 다시 고른 결과와 다릅니다(손으로 고치지 말고 weekly.mjs --picks로 다시 만드세요).');
+    // 칸 문장은 키보드 글자만(2026-12-14) — 단지명(수집본 그대로)은 빼고 본다
+    const box = (draft.html.match(/<h2 style="font-weight:700">이번 주 짚어 볼 곳<\/h2>[\s\S]*?<\/ul>/) || [''])[0];
+    let boxText = box.replace(/<[^>]+>/g, ' ').replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+    data.items.forEach((it) => { boxText = boxText.split(it.name).join(' '); });
+    const off = offKeyboard(boxText);
+    if (off.length) issues.push(`짚어 볼 곳 문장에 키보드로 바로 치지 않는 글자: ${off.join(' ')}`);
   }
   if (again.title !== draft.title) issues.push('제목이 집계와 다릅니다.');
 
