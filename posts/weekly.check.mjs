@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { build, render, autoSummary, draftOf, deepUrl, linkKey, pickDeepLinks } from './weekly.mjs';
+import { build, render, autoSummary, draftOf, deepUrl, linkKey, pickDeepLinks, pickHighlights } from './weekly.mjs';
 import { checkDraft } from './check.mjs';
 
 const base = { updatedAt: '2026-10-22T06:00:00+09:00' };
@@ -68,4 +68,61 @@ assert.deepEqual(ld.deepLinks, { [sale.id]: KO });
 assert.deepEqual(checkDraft(ld, ldata), []);
 assert.ok(checkDraft({ ...ld, deepLinks: {} }, ldata).some((i) => i.includes('다시 그린')));
 assert.ok(checkDraft({ ...ld, deepLinks: { [sale.id]: APT } }, ldata).some((i) => i.includes('심층 분석 글 주소가 아닙니다')));
+// 「이번 주 짚어 볼 곳」(--picks, 2026-12-13)
+// 옵션이 없으면(빈 값·undefined) 본문·초안이 예전과 같다 — 칸도, 단지 상자 id도 없다
+for (const data of [ldata, many, { ...base, items: [long, carry] }, { ...base, items: [] }]) {
+  const wk = build(data, '2026-11-02'), sum = autoSummary(wk), plain = render(wk, sum);
+  assert.equal(render(wk, sum, [], {}, []), plain); assert.equal(render(wk, sum, [], {}, undefined), plain);
+  const pd = draftOf(data, '2026-11-02', sum);
+  assert.deepEqual(draftOf(data, '2026-11-02', sum, [], {}, []), pd); assert.deepEqual(draftOf(data, '2026-11-02', sum, [], {}, undefined), pd);
+  assert.ok(!('picks' in pd) && !pd.html.includes('짚어 볼 곳') && !pd.html.includes('id="box-'));
+}
+const P = (o) => ({ region: '서울', district: null, kind: 'APT', units: null, ...o });
+const pa = P({ id: 'pa', name: '표본 자이', district: '강남구', units: 500, phases: [{ k: 'sp', date: '2026-11-02' }, { k: 'p1', date: '2026-11-03' }, { k: 'p2', date: '2026-11-04' }, { k: 'win', date: '2026-11-10' }] });
+const pb = P({ id: 'pb', name: '수원 무순위', region: '경기', district: '수원시', kind: '무순위', units: 50, phases: [{ k: 'p1', date: '2026-11-02' }] }); // 주 첫날 하루만
+const pc = P({ id: 'pc', name: '수원 임의', region: '경기', district: '수원시', kind: '임의공급', units: 8, phases: [{ k: 'p1', date: '2026-10-30', end: '2026-11-02' }] }); // 앞 주부터 이어짐
+const pdd = P({ id: 'pd', name: '강남 청년', district: '강남구', kind: '청년안심주택', phases: [{ k: 'p1', date: '2026-11-05', end: '2026-11-12' }] }); // 다음 주까지
+const pe = P({ id: 'lh-9', name: '국민임대 예비', region: '경기', kind: '국민임대', source: 'lh', startKnown: false, phases: [{ k: 'p1', date: '2026-11-06' }] });
+const pf = P({ id: 'pf', name: '표본 자이', region: '부산', district: '해운대구', units: 480, phases: [{ k: 'p1', date: '2026-11-05' }] }); // 이름이 같은 별개 공고
+const pdata = { ...base, items: [pa, pb, pc, pdd, pe, pf] };
+const kw = build(pdata, '2026-11-02'), picks = pickHighlights(kw);
+assert.deepEqual(picks, [
+  { rule: 'closing', date: '2026-11-02', ids: ['pb', 'pc'] },
+  { rule: 'ongoing', ids: ['pd'] },
+  { rule: 'units', ids: ['pa', 'pf', 'pb'], missing: 2 },
+  { rule: 'kind', kind: '무순위', ids: ['pb'] },
+  { rule: 'kind', kind: '임의공급', ids: ['pc'] },
+  { rule: 'district', groups: [{ area: '경기 수원시', ids: ['pb', 'pc'] }, { area: '서울 강남구', ids: ['pa', 'pd'] }] },
+]);
+const ph = render(kw, autoSummary(kw), [], {}, picks);
+assert.ok(ph.indexOf('이번 주 짚어 볼 곳') < ph.indexOf('이번 주 접수 단지')); // 접수 단지 표 앞
+assert.ok(ph.includes('청약을 권하는 목록이 아니라'));
+assert.ok(ph.includes('주 첫날인 11.02(월)에 2곳의 접수가 끝나요(이날 하루만 받는 곳 1곳, 앞 주부터 이어진 곳 1곳)'));
+assert.ok(ph.includes('공급 세대수 상위 두 곳은 규모가 비슷해요') && ph.includes('세대수가 수집 자료에 없는 2곳은 비교에서 뺐어요'));
+assert.ok(ph.includes('1·2순위 청약과 달리 앞선 청약 뒤 남은 세대를') && ph.includes('. 신청 자격을 사업주체가')); // 둘째 종류 줄은 말머리 없이
+assert.ok(ph.includes('(11.12(목)까지)') && /표본 자이 0\d번<\/a>\(500세대\)/.test(ph) && /표본 자이 0\d번<\/a>\(480세대\)/.test(ph)); // 이름이 같은 두 공고는 상자 번호로
+// 글 안 링크마다 그 번호 상자 제목에 id가 하나씩, 링크 없는 상자엔 id 없음
+const hrefs = [...new Set([...ph.matchAll(/href="#(box-\d\d)"/g)].map((m) => m[1]))], idsIn = [...ph.matchAll(/<h3 id="(box-\d\d)"/g)].map((m) => m[1]);
+assert.deepEqual(idsIn.sort(), hrefs.sort());
+kw.receipt.forEach(({ it }, n) => assert.equal(ph.includes(`<h3 id="box-${String(n + 1).padStart(2, '0')}"`), hrefs.includes(`box-${String(n + 1).padStart(2, '0')}`), it.name));
+// 문장은 결과에 따라 달라진다(같은 틀 반복 방지)
+const lead = (items) => { const w2 = build({ ...base, items }, '2026-11-02'); return render(w2, [], [], {}, pickHighlights(w2)); };
+assert.ok(lead([pa, { ...pf, units: 200 }, pb]).includes('1위가 2위의 두 배를 넘어요'));
+assert.ok(lead([pa, { ...pf, region: '서울', district: '강남구', units: 300 }]).includes('상위 두 곳은 모두 서울 강남구에 있어요'));
+assert.ok(lead([pb, { ...pb, id: 'pb2', name: '수원 무순위 2', units: 20 }]).includes('주 첫날인 11.02(월)에 접수가 끝나는 2곳은 모두 이날 하루만 받아요'));
+assert.ok(lead([{ ...pa, units: 300 }, { ...pf, region: '경기', district: '용인시', units: 200 }, { ...pb, units: 100 }]).includes('상위 세 곳은 모두 수도권(서울·경기·인천)이에요'));
+// 2줄 미만이면 칸 없음(옵션을 켜도 예전 본문)
+const lone = { ...base, items: [P({ id: 'z', name: '혼자', kind: '행복주택', phases: [{ k: 'p1', date: '2026-11-03' }] })] };
+assert.deepEqual(pickHighlights(build(lone, '2026-11-02')), []);
+assert.deepEqual(draftOf(lone, '2026-11-02', ['요약'], [], {}, pickHighlights(build(lone, '2026-11-02'))), draftOf(lone, '2026-11-02', ['요약']));
+// 초안에 저장 → 저장값으로 다시 그려도 같고 검수 통과. 손으로 고친 picks·남의 단지·칸만 지운 본문은 검수가 잡는다
+const psum = autoSummary(kw), pdraft = draftOf(pdata, '2026-11-02', psum, [], {}, picks);
+assert.deepEqual(pdraft.picks, picks);
+assert.deepEqual(draftOf(pdata, pdraft.week.start, pdraft.summary, pdraft.images, pdraft.deepLinks, pdraft.picks), pdraft); // --render
+assert.deepEqual(checkDraft(pdraft, pdata), []);
+const swapped = structuredClone(picks); swapped[2].ids = ['pf', 'pa', 'pb'];
+assert.ok(checkDraft({ ...pdraft, picks: swapped, html: draftOf(pdata, '2026-11-02', psum, [], {}, swapped).html }, pdata).some((i) => i.includes('규칙')));
+const foreign = structuredClone(picks); foreign[1].ids = ['m1'];
+assert.ok(checkDraft({ ...pdraft, picks: foreign }, pdata).some((i) => i.includes('이번 주 접수 단지가 아닙니다')));
+assert.ok(checkDraft({ ...pdraft, picks: undefined }, pdata).some((i) => i.includes('다시 그린')));
 console.log('weekly check OK');

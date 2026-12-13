@@ -39,7 +39,32 @@ export function render(d) {
   return out.join('\n');
 }
 
-const textOf = (d) => [d.title, d.subtitle, d.thumbTitle, d.answer, ...(d.faq || []).flatMap((x) => [x.q, x.a]), ...(d.thumbStats || []).flat(), ...(d.intro || []), ...d.sections.flatMap((s) => [s.h, ...(s.notes || []), s.foot || '', ...(s.table ? [...s.table.head.flat(), ...s.table.rows.flat(2)] : [])])].filter(Boolean).join('\n');
+const secText = (s) => [s.h, ...(s.notes || []), s.foot || '', ...(s.table ? [...s.table.head.flat(), ...s.table.rows.flat(2)] : [])];
+const textOf = (d) => [d.title, d.subtitle, d.thumbTitle, d.answer, ...(d.faq || []).flatMap((x) => [x.q, x.a]), ...(d.thumbStats || []).flat(), ...(d.intro || []), ...d.sections.flatMap(secText)].filter(Boolean).join('\n');
+const numsOf = (t) => new Set(t.replace(/,/g, '').match(/\d+(\.\d+)?/g) || []);
+
+// 예시 계산 칸(sections[].calc, 2026-12-13): 가상의 예시에 근거 숫자를 대입한 칸만 숫자 대조를 따로 한다 — 다른 칸·한 줄 팁·faq는 예전 그대로 근거 문서 숫자만.
+// calc = { assume: ['3억원', …](글에 「예시」라고 밝힌 가정값), steps: [{ expr: '3*80%*8/9', is: '2억 1,333만원' }, …] }
+// expr는 억원 단위 숫자·연산자·%만, 그 안 숫자는 근거 문서·가정값·앞 단계 계산값이어야 한다. 다시 계산해(만원 아래 버림) is와 같아야 하고 is는 본문에 있어야 한다.
+// 이 칸 본문의 숫자는 근거 문서 숫자, 가정값, 맞게 계산된 is 값만 허용.
+export const won = (s) => { const t = String(s).replace(/,/g, ''), e = t.match(/(\d+(?:\.\d+)?)억/), m = t.match(/(\d+)만/); return e || m ? Math.round((e ? +e[1] * 10000 : 0) + (m ? +m[1] : 0)) : NaN; }; // 만원 단위
+export function checkCalc(s, nums) {
+  const issues = [], at = `예시 계산 「${s.h}」`;
+  const vals = new Set((s.calc.assume || []).map(won)); // 식에 쓸 수 있는 값(만원)
+  const ok = new Set([...nums, ...(s.calc.assume || []).flatMap((a) => [...numsOf(a)])]);
+  const text = secText(s).join('\n');
+  for (const st of s.calc.steps || []) {
+    if (!/^[\d.\s+\-*/()%]+$/.test(st.expr)) { issues.push(`${at}: 식 "${st.expr}"에 숫자·연산자 아닌 글자`); continue; }
+    const bad = [...numsOf(st.expr)].filter((n) => !nums.has(n) && !vals.has(Math.round(+n * 10000)));
+    if (bad.length) { issues.push(`${at}: 식 "${st.expr}"의 ${bad.join(', ')}이 근거 문서·가정값·앞 계산값에 없습니다`); continue; }
+    const v = Math.floor(Function(`return (${st.expr.replace(/%/g, '/100')})`)() * 10000 + 1e-6);
+    if (v !== won(st.is)) { issues.push(`${at}: ${st.expr} = ${v}만원인데 "${st.is}"로 적혀 있습니다`); continue; }
+    if (!text.includes(st.is)) issues.push(`${at}: 계산값 "${st.is}"가 본문에 없습니다`);
+    vals.add(v); numsOf(st.is).forEach((n) => ok.add(n));
+  }
+  for (const m of numsOf(text)) if (!ok.has(m)) issues.push(`${at}: 숫자 "${m}"가 근거 문서·가정값·계산값에 없습니다`);
+  return issues;
+}
 
 export async function checkGuide(d) {
   const issues = [];
@@ -47,10 +72,12 @@ export async function checkGuide(d) {
   if (!d.sources?.length || !d.checked) issues.push('출처·확인일 없음');
   const text = textOf(d).split('기관추천').join('기관'); // 공식 명칭 '기관추천 특별공급'은 권유 표현이 아님
   BANNED.forEach((b) => { if (text.includes(b)) issues.push(`금지 표현 "${b}"`); });
-  // 숫자 대조: 근거 문서에 같은 숫자가 있어야 한다(쉼표 무시, 연도·날짜 조각 포함)
+  // 숫자 대조: 근거 문서에 같은 숫자가 있어야 한다(쉼표 무시, 연도·날짜 조각 포함). 예시 계산 칸(calc)은 checkCalc가 따로 본다
   const doc = (await Promise.all([].concat(d.factsDoc).map((f) => readFile(join(ROOT, f), 'utf8')))).join('\n').replace(/,/g, ''); // 근거 문서가 여럿일 수 있다(계산기 페이지)
   const nums = new Set(doc.match(/\d+(\.\d+)?/g));
-  for (const m of new Set(text.replace(/,/g, '').match(/\d+(\.\d+)?/g) || [])) if (!nums.has(m)) issues.push(`숫자 "${m}"가 근거 문서(${d.factsDoc})에 없습니다`);
+  const plain = textOf({ ...d, sections: d.sections.filter((s) => !s.calc) }).split('기관추천').join('기관');
+  for (const m of numsOf(plain)) if (!nums.has(m)) issues.push(`숫자 "${m}"가 근거 문서(${d.factsDoc})에 없습니다`);
+  d.sections.filter((s) => s.calc).forEach((s) => issues.push(...checkCalc(s, nums)));
   return issues;
 }
 
