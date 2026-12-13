@@ -1,0 +1,198 @@
+{
+  "_help": [
+    "블로그 헬퍼 버튼 목록. 버튼을 더하려면 categories[].buttons에 항목을 하나 넣고 blog_helper.bat --check로 점검한다.",
+    "kind: bat = .bat를 그 작업 폴더에서 새 콘솔 창으로 실행(console:false면 창 없이) / cmd = 짧은 명령, 출력을 헬퍼 창 글상자에 표시 / url = 기본 브라우저로 열기 / log = 로그 파일 끝부분을 글상자에 표시",
+    "공통: label(헬퍼 안에서 중복 금지), desc(버튼 아래 한 줄 설명), confirm(있으면 실행 전 확인창 문구)",
+    "bat: path(절대경로), args(목록), cwd(작업 폴더, 없으면 .bat 폴더), console(기본 true)",
+    "cmd: command(목록, 첫 칸은 PATH에서 찾는 프로그램), cwd, requires(cwd 기준 있어야 할 파일), timeout(초), status(상단 상태줄 갱신 이름)",
+    "log: cwd, files(cwd 기준 로그 파일 목록), lines(파일마다 끝 몇 줄)"
+  ],
+  "status": {
+    "tistory_login": {
+      "label": "티스토리",
+      "command": ["node", "tistory/login.mjs", "--check"],
+      "cwd": "D:\\dev\\cheongyak_blog",
+      "timeout": 90,
+      "codes": { "0": "로그인됨", "3": "로그인 필요" },
+      "auto": true
+    }
+  },
+  "categories": [
+    {
+      "name": "티스토리 「우리의 청약달력」",
+      "buttons": [
+        {
+          "label": "티스토리 로그인",
+          "desc": "전용 자동화 브라우저가 뜨면 직접 로그인하고 창을 닫기 (임시저장 자동화용)",
+          "kind": "bat",
+          "path": "D:\\dev\\cheongyak_blog\\tistory_login.bat"
+        },
+        {
+          "label": "로그인 상태 확인",
+          "desc": "창 없이 확인해 결과를 아래 글상자와 상단 상태줄에 표시 (읽기만)",
+          "kind": "cmd",
+          "command": ["node", "tistory/login.mjs", "--check"],
+          "cwd": "D:\\dev\\cheongyak_blog",
+          "requires": ["tistory/login.mjs"],
+          "timeout": 90,
+          "status": "tistory_login"
+        },
+        {
+          "label": "임시저장 대기 글 확인",
+          "desc": "저장해 둔 글 중 발행 안 한 것 목록, 발행한 글은 주소·시각 기록",
+          "kind": "bat",
+          "path": "D:\\dev\\cheongyak_blog\\tistory_pending.bat"
+        },
+        {
+          "label": "주간 글 초안 만들기",
+          "desc": "다음 주 청약 일정 → 초안·미리보기 (저장은 Claude 승인 뒤)",
+          "kind": "bat",
+          "path": "D:\\dev\\cheongyak_blog\\weekly_post.bat"
+        },
+        {
+          "label": "스킨 미리보기",
+          "desc": "홈 달력·지역 필터·글·목록을 로컬 브라우저로 확인",
+          "kind": "bat",
+          "path": "D:\\dev\\cheongyak_blog\\preview.bat"
+        },
+        {
+          "label": "지금 임시저장 실행",
+          "desc": "11시 반 무인 실행과 같은 것: 주간 글 재시도·급한 글·화금 가이드 임시저장 (발행 안 함)",
+          "kind": "bat",
+          "path": "D:\\dev\\cheongyak_blog\\tistory_save_auto.bat",
+          "confirm": "실제로 티스토리에 임시저장합니다.\n(11시 반 무인 실행과 같은 작업 — 하루 1건 한도를 함께 씀, 저장 직전 카톡 알림이 갈 수 있음, 발행은 하지 않음)\n\n지금 실행할까요?"
+        },
+        {
+          "label": "최근 자동 실행 기록",
+          "desc": "임시저장·주간 글 자동 실행 로그 끝부분을 아래 글상자에 표시",
+          "kind": "log",
+          "cwd": "D:\\dev\\cheongyak_blog",
+          "files": ["data/logs/guide_queue.log", "data/logs/weekly_auto.log", "data/logs/weekly_auto_err.log"],
+          "lines": 25
+        },
+        {
+          "label": "티스토리 관리 화면",
+          "desc": "aulee.tistory.com/manage — 저장 글 발행·통계",
+          "kind": "url",
+          "url": "https://aulee.tistory.com/manage"
+        },
+        {
+          "label": "블로그 열기",
+          "desc": "aulee.tistory.com",
+          "kind": "url",
+          "url": "https://aulee.tistory.com/"
+        }
+      ]
+    },
+    {
+      "name": "우리의 집 (워드프레스 auleezip.com)",
+      "buttons": [
+        {
+          "label": "워드프레스 관리 화면",
+          "desc": "auleezip.com/wp-admin",
+          "kind": "url",
+          "url": "https://auleezip.com/wp-admin/"
+        },
+        {
+          "label": "사이트 열기",
+          "desc": "auleezip.com",
+          "kind": "url",
+          "url": "https://auleezip.com/"
+        },
+        {
+          "label": "우리의 집 자동 실행 기록",
+          "desc": "매일 아침 자동 게시·검수 로그(zip_daily.log) 끝부분 표시 (읽기만)",
+          "kind": "log",
+          "cwd": "D:\\dev\\cheongyak_blog",
+          "files": ["data/logs/zip_daily.log"],
+          "lines": 40
+        }
+      ]
+    },
+    {
+      "name": "네이버 블로그 (metro-food)",
+      "buttons": [
+        {
+          "label": "네이버 로그인",
+          "desc": "metro-food 자동화 세션 다시 로그인 (창이 뜨면 직접 입력)",
+          "kind": "bat",
+          "path": "D:\\dev\\blogging_ai\\scripts\\naver_login.bat",
+          "cwd": "D:\\dev\\blogging_ai"
+        },
+        {
+          "label": "발행글 수정 채우기",
+          "desc": "승인된 수정본을 글 수정 화면에 입력·검증 → 발행(수정)은 직접 누름",
+          "kind": "bat",
+          "path": "D:\\dev\\blogging_ai\\scripts\\revise_post.bat",
+          "cwd": "D:\\dev\\blogging_ai"
+        },
+        {
+          "label": "모바일 검색 카드 미리보기",
+          "desc": "최신 초안 → 휴대폰 검색 결과 카드 그림 (폴더가 열림)",
+          "kind": "bat",
+          "path": "D:\\dev\\blogging_ai\\scripts\\mobile_preview.bat",
+          "cwd": "D:\\dev\\blogging_ai",
+          "console": false
+        },
+        {
+          "label": "영수증 그림 만들기",
+          "desc": "최신 초안 → 대표 썸네일·영수증 카드 그림 (폴더가 열림)",
+          "kind": "bat",
+          "path": "D:\\dev\\blogging_ai\\assets\\design\\receipt\\receipt_images.bat",
+          "cwd": "D:\\dev\\blogging_ai",
+          "console": false
+        }
+      ]
+    },
+    {
+      "name": "통계·검색",
+      "buttons": [
+        {
+          "label": "GA 실시간 대시보드",
+          "desc": "티스토리·우리의 집 실시간 접속자·오늘 조회수·인기글·유입경로 (브라우저)",
+          "kind": "bat",
+          "path": "D:\\dev\\blog_ga_dashboard\\run_dashboard.bat",
+          "console": false
+        },
+        {
+          "label": "GA 미니 위젯",
+          "desc": "바탕화면 구석에 30분 접속자·분당 그래프·오늘 조회수 상시 표시",
+          "kind": "bat",
+          "path": "D:\\dev\\blog_ga_dashboard\\run_widget.bat",
+          "console": false
+        },
+        {
+          "label": "네이버 키워드 검색량",
+          "desc": "리서치 폴더 최신 조회목록(.txt) → 검색광고 검색량 표(.md)",
+          "kind": "bat",
+          "path": "D:\\dev\\cheongyak_blog\\tools\\keyword_volume.bat",
+          "cwd": "D:\\dev\\cheongyak_blog"
+        },
+        {
+          "label": "구글 서치 콘솔",
+          "desc": "색인·검색 노출·클릭",
+          "kind": "url",
+          "url": "https://search.google.com/search-console"
+        },
+        {
+          "label": "애드센스",
+          "desc": "광고 수익·승인 상태",
+          "kind": "url",
+          "url": "https://adsense.google.com/"
+        },
+        {
+          "label": "네이버 서치어드바이저",
+          "desc": "네이버 색인·수집 요청",
+          "kind": "url",
+          "url": "https://searchadvisor.naver.com/"
+        },
+        {
+          "label": "구글 애널리틱스",
+          "desc": "GA4 보고서 전체",
+          "kind": "url",
+          "url": "https://analytics.google.com/"
+        }
+      ]
+    }
+  ]
+}
