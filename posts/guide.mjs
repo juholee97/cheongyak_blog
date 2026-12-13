@@ -27,7 +27,7 @@ export function render(d) {
   if (heads.length >= 3) out.push(toc(heads));
   for (const [i, s] of d.sections.entries()) {
     out.push(`<h2 id="sec-${i + 1}" style="font-weight:700">${esc(s.h)}</h2>`);
-    (s.notes || []).forEach((n) => out.push(`<p>${esc(n)}</p>`));
+    (s.notes || []).forEach((n) => out.push(`<p>${esc(n).replace(/\n/g, '<br>')}</p>`)); // 문단 안 줄바꿈: 문자열의 \n(예시 칸의 단계 목록 — 휴대폰에서 표는 가로로 밀어야 해서, 2026-12-14)
     if (s.table) out.push(table(s.table));
     if (s.foot) out.push(foot(s.foot));
   }
