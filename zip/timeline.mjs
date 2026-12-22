@@ -13,7 +13,7 @@ const md = (s) => { const d = d0(s); return `${d.getUTCMonth() + 1}.${String(d.g
 const dow = (s) => DOW[d0(s).getUTCDay()];
 const months = (a, b) => (d0(b) - d0(a)) / (30.44 * 864e5);
 export const won = (m) => { const e = Math.floor(m / 10000), r = Math.round(m % 10000); return `${e ? `${e}억${r ? ' ' : ''}` : ''}${r ? `${r.toLocaleString('ko-KR')}만` : ''}원`; };
-const gapText = (n) => (n >= 12 ? `약 ${Math.floor(n / 12)}년${Math.round(n % 12) ? ` ${Math.round(n % 12)}개월` : ''}` : `약 ${Math.round(n)}개월`);
+const gapText = (n, m = Math.round(n)) => (m >= 12 ? `약 ${Math.floor(m / 12)}년${m % 12 ? ` ${m % 12}개월` : ''}` : `약 ${m}개월`);
 
 const page = (body, css) => `<!doctype html><html lang="ko"><meta charset="utf-8">${FONT}<style>*{box-sizing:border-box;margin:0}body{width:${W}px;background:#fff;color:${C.ink};font-family:"IBM Plex Sans KR","Malgun Gothic",sans-serif;word-break:keep-all;font-feature-settings:"tnum"}#c{padding:40px 36px 36px}.t{font-size:34px;font-weight:600;letter-spacing:-0.02em;line-height:1.3}.s{font-size:24px;color:${C.sub};margin-top:8px;line-height:1.45}${css}</style><body><div id="c">${body}</div></body></html>`;
 
