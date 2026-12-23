@@ -103,7 +103,7 @@ export function republishAll(keys, run) {
 }
 // 청약홈에서 최근 결과를 받아(API 3번) 우리 글 공고만 남긴다. 바뀐 글은 반영 대기에 적고, RESULT_REPUBLISH_HOLD가 꺼져 있을 때만 대기 글을 다시 올린다. analysis_auto.bat의 publish.mjs --go 끝과 예약 작업에서 부른다
 export async function updateResults({ republish = true } = {}) {
-  const { env } = await import('./wp.mjs'), { useApi } = await import('./guard.mjs'), { loadStages, isEnded } = await import('./stage.mjs');
+  const { env, loadRetired } = await import('./wp.mjs'), retired = await loadRetired(), { useApi } = await import('./guard.mjs'), { loadStages, isEnded } = await import('./stage.mjs');
   let key = (await env('DATA_GO_KR_KEY')) || '';
   if (/%[0-9a-f]{2}/i.test(key)) key = decodeURIComponent(key);
   if (!key) throw new Error('DATA_GO_KR_KEY 없음');
@@ -129,9 +129,9 @@ export async function updateResults({ republish = true } = {}) {
     if (!resultsChanged(nos, res, next)) continue; // 보이는 표가 같으면 저장본(날짜 포함)도 그대로
     for (const no of nos) res[no] = next[no];
     changed.push(nos[0]);
-    if (!resultsLinkOf(d)) pending[nos[0]] ||= today; // 결과 절 대신 모음 페이지 한 줄을 단 글은 다시 올려도 바뀌는 게 없다
+    if (!resultsLinkOf(d) && !retired[`deep-${nos[0]}`]) pending[nos[0]] ||= today; // 결과 절 대신 모음 페이지 한 줄을 단 글은 다시 올려도 바뀌는 게 없다
   }
-  for (const k of Object.keys(pending)) if (isEnded(stages, `deep-${k}`)) delete pending[k]; // [종료] 글은 더 고치지 않는다
+  for (const k of Object.keys(pending)) if (isEnded(stages, `deep-${k}`) || retired[`deep-${k}`]) delete pending[k]; // [종료] 글과 지역 페이지로 합친 글은 더 고치지 않는다
   await writeFile(RESULTS, JSON.stringify(res));
   console.log(`청약 결과: 바뀐 글 ${changed.length}편 ${changed.join(' ')}`);
   if (RESULT_REPUBLISH_HOLD || !republish) {
@@ -148,11 +148,11 @@ export async function updateResults({ republish = true } = {}) {
 }
 // 「청약 결과 모음」 페이지 재료: 결과가 있는 글마다 { key, nos, name(분석기 폴더 이름에서 괄호 뺀 단지 이름), url(공개된 심층 분석 글만, 아니면 null), win }
 export async function resultPosts(items = []) {
-  const out = [];
+  const out = [], retired = await (await import('./wp.mjs')).loadRetired();
   for (const [folder, nos] of Object.entries(await folders())) {
     const d = await loadDeep(nos[0]);
     if (!d) continue;
-    const url = liveDeep(d) ? deepUrl(d, nos[0]) : null;
+    const url = liveDeep(d) && !retired[`deep-${nos[0]}`] ? deepUrl(d, nos[0]) : null; // 합친 글은 이름만(결과 줄은 그대로)
     out.push({ key: nos[0], nos, name: folder.replace(/\s*\(.*\)$/, '').trim(), url: url && !url.includes('/apt-') ? url : null, win: winOf(nos, items) });
   }
   return out;
@@ -640,8 +640,8 @@ if (process.argv[1]?.endsWith('deep.mjs')) {
     process.exitCode = issues.length ? 1 : 0;
   } else if (arg('--verify')) {
     // 공개된 심층 분석 글 검수: --verify <키> | --verify all
-    const { loadStages, isEnded } = await import('./stage.mjs'), stages = await loadStages(); // [종료] 글은 매일 검수에서 뺀다(키를 직접 주면 본다)
-    const k = arg('--verify'), all = (await allDeep()).filter((d) => liveDeep(d) && (k === 'all' ? !isEnded(stages, `deep-${d.key}`) : d.key === k));
+    const { loadStages, isEnded } = await import('./stage.mjs'), stages = await loadStages(), retired = await (await import('./wp.mjs')).loadRetired(); // [종료] 글은 매일 검수에서 뺀다(키를 직접 주면 본다). 지역 페이지로 합친 글은 옛 주소가 그 페이지로 넘어가 늘 뺀다(검수는 zip/retire.mjs --verify)
+    const k = arg('--verify'), all = (await allDeep()).filter((d) => liveDeep(d) && !retired[`deep-${d.key}`] && (k === 'all' ? !isEnded(stages, `deep-${d.key}`) : d.key === k));
     for (const d of all) await verifyLive(d.link);
   } else if (arg('--preview')) {
     // 올리기 전 화면 확인용: 사이트 CSS를 입힌 글 한 편 → data/deep/<키>.html
@@ -651,6 +651,7 @@ if (process.argv[1]?.endsWith('deep.mjs')) {
     console.log('→', out);
   } else if (arg('--draft') || arg('--publish')) {
     const key = arg('--draft') || arg('--publish'), now = !!arg('--publish');
+    { const gone = (await (await import('./wp.mjs')).loadRetired())[`deep-${key}`]; if (gone) { console.log(`건너뜀 ${key}: 지역 페이지로 합친 글(${gone.to}) — 되돌리려면 zip/retire.mjs --undo`); process.exit(3); } }
     // 2026-12-13 사용자 「주 2~3편 풀기」: 워드프레스에 올린 적 없는 새 글(자료에 status 없음)은 접수가 끝난 공고면 공개하지 않는다. 이미 올라간 글 고치기는 그대로
     const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
     { const d0 = await loadDeep(key), nos0 = Object.values(await folders()).find((n) => n.includes(key)) || [key];

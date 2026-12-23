@@ -1,0 +1,245 @@
+// 지역 페이지(개편 시안, docs/claude/auleezip-rebuild.md) — 글은 zip/hubs/<key>.json에 손으로 쓰고, 표·그림·「지금 넣을 수 있는 공고」는 청약홈 자료에서 뽑는다.
+// node zip/hub.mjs <key> --preview   preview/rebuild_20261224/<key>.html (혼자 열리는 파일)
+// node zip/hub.mjs <key> --lint      글의 숫자·주장·링크·금지 표현 검사(--date YYYY-MM-DD: 그날 기준)
+// node zip/hub.mjs <key> --shot      미리보기를 390·1400 폭으로 찍고 가로 넘침을 잰다
+// node zip/hub.mjs <key> --check     렌더·검사 코드 자체 점검
+// 올리는 명령은 없다(2026-12-24, 승인 전). publish.mjs·pages.mjs·07:00 실행에서 부르지 않는다.
+//
+// 글 자료(JSON):
+//   match·not      이 지역 공고인지 보는 정규식(주소). 이름만 같은 다른 지역(금천구 시흥동)을 not으로 뺀다
+//   alias          이름이 바뀐 재공고 { 뒤 공고: 처음 공고 }
+//   receipt        자료의 접수일이 사전청약 당첨자 몫일 때 공고문에서 확인한 { start, end, rows: [[이름, 날짜]] , cite: [글 키, 그대로 옮긴 글] }
+//   groups         공고 묶음 — 표와 식(G.이름)에서 쓴다
+//   lead·sections  글. 문장의 숫자는 모두 nums나 cite에 있어야 한다(아래 lint)
+//     nums   [[보이는 글자, 식]]  식은 청약홈 기록에서 계산: r(번호)·G.묶음·sum·p(번호, ㎡)·T(번호, ㎡)·won·ym·md·resale(번호)·OPEN·RATED
+//     claims [식]                 숫자가 없는 주장(「모두」·「가장」)을 참/거짓으로 확인. 새 공고가 나와 사실이 바뀌면 여기서 걸린다
+//     cite   [[보이는 글자, 글 키, 그대로 옮긴 글]]  검증을 마친 우리 글(data/zip_deep)에만 있는 사실
+import { readFile, writeFile, mkdir, readdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { esc } from '../posts/weekly.mjs';
+import { BANNED } from '../posts/check.mjs';
+import { won } from './timeline.mjs';
+import { deepUrl, PATH_RE } from './deep.mjs';
+import { load, records, receiptOf, stateOf, is84 } from './apply_data.mjs';
+import { ROOT } from '../tistory/common.mjs';
+
+const OUT = join(ROOT, 'preview/rebuild_20261224');
+const FAMILY = /우리 가족|우리 아기|우리 아이|아기와 |예비 신혼부부인|우리 기준|우리 부부|아기 계획/, MEDIA = /유튜브|영상|채널|출연자|자막|구독|조회수|외부 분석/, CASUAL = /(해요|에요|예요|세요|어요|아요|네요|죠)[.!?]/, FORECAST = /오를 것|내릴 것|상승할|하락할|전망입니다|예상됩니다/;
+const kst = () => new Date(Date.now() + 9 * 36e5).toISOString().slice(0, 10);
+const n = (v) => v.toLocaleString('ko-KR'), dot = (d) => `${+d.slice(0, 4)}.${+d.slice(5, 7)}`;
+const md = (d) => `${+d.slice(5, 7)}월 ${+d.slice(8, 10)}일`, ym = (d) => `${+d.slice(0, 4)}년 ${+d.replace('-', '').slice(4, 6)}월`, day = (d) => `${md(d)}(${'일월화수목금토'[new Date(`${d}T00:00:00Z`).getUTCDay()]})`;
+const sum = (a, f) => a.reduce((t, x) => t + f(x), 0), median = (a) => { const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+// 경쟁률: 10 미만은 소수 둘째 자리(0.13과 0.34가 갈리게), 그 위는 첫째 자리
+export const rateText = (r) => `${r < 10 ? r.toFixed(2) : n(+r.toFixed(1))}대 1`;
+
+// 분양 뒤 84㎡ 실거래(국토교통부, data/rtms_cache): 해제·직거래를 빼고, 거래마다 같은 전용면적 주택형의 최고 분양가를 뺀 값의 중앙값
+export function resaleOf(rec, items) {
+  const v = items.filter((x) => !x.cancelled && !x.direct && is84(x.ar)).map((x) => ({ ...x, base: rec.types.find((t) => Math.abs(t.area - x.ar) < 0.0051)?.price })).filter((x) => x.base);
+  return v.length ? { n: v.length, mid: median(v.map((x) => x.amount)), diff: median(v.map((x) => x.amount - x.base)), below: v.filter((x) => x.amount < x.base).length } : { n: 0 };
+}
+async function trades(cfg) {
+  if (!cfg) return { rows: new Map() };
+  const dir = join(ROOT, 'data/rtms_cache'), files = await readdir(dir), out = new Map(), at = [];
+  for (const kind of new Set(cfg.rows.map((x) => x.kind))) for (const f of files) {
+    const m = f.match(new RegExp(`^${kind}_${cfg.sgg}_(\\d{6})\\.json$`));
+    if (!m || m[1] < cfg.from || m[1] > cfg.to) continue;
+    const j = JSON.parse(await readFile(join(dir, f), 'utf8'));
+    at.push(j.at);
+    for (const x of j.items) { const k = `${kind}|${x.apt}`; if (out.has(k)) out.get(k).push(x); else out.set(k, [x]); }
+  }
+  return { rows: out, at: at.sort() };
+}
+
+// 지역 자료 한 벌: 공고 고르기 → 재공고 표시 → 묶음 → 식에서 쓸 이름들
+export function contextOf(d, all, trade, today) {
+  const re = new RegExp(d.match), not = d.not && new RegExp(d.not), list = all.filter((x) => re.test(x.address) && !(not && not.test(x.address)) && !x.rent).map((x) => (d.alias?.[x.no] ? { ...x, repeatOf: d.alias[x.no] } : x));
+  const by = new Map(list.map((x) => [x.no, x])), r = (no) => { const x = by.get(no); if (!x) throw new Error(`이 지역 공고에 없는 번호 ${no}`); return x; };
+  const G = Object.fromEntries(Object.entries(d.groups).map(([k, nos]) => [k, nos.map(r)]));
+  const receipt = (x) => d.receipt?.[x.no] || receiptOf(x), OPEN = list.filter((x) => ['접수 전', '접수 중'].includes(stateOf(x, today, receipt(x)))).sort((a, b) => (receipt(a).start < receipt(b).start ? -1 : 1));
+  const p = (no, m2) => Math.max(...r(no).types.filter((t) => (m2 === 84 ? is84(t.ty) : Math.floor(t.area) === m2)).map((t) => t.price));
+  const resale = (no) => { const c = d.resale.rows.filter((x) => x.no === no); return resaleOf(r(no), c.flatMap((x) => trade.rows.get(`${x.kind}|${x.apt}`) || [])); };
+  const RATED = list.filter((x) => x.src === 'apt' && x.special === '일반' && !x.repeatOf && x.first), T = (no, m2) => r(no).types.find((t) => Math.floor(t.area) === m2);
+  return { d, list, r, G, OPEN, RATED, receipt, p, resale, T, today, trade, sum, won, md, ym, day, n, max: Math.max, min: Math.min };
+}
+const NAMES = ['r', 'G', 'OPEN', 'RATED', 'LIST', 'p', 'T', 'resale', 'sum', 'won', 'md', 'ym', 'day', 'max', 'min', 'TODAY', 'RS', 'RS_AT'];
+// 식은 이 저장소의 zip/hubs/*.json에 우리가 쓴 것만 넣는다(밖에서 온 글자를 계산하지 않는다)
+const evalIn = (cx, expr) => new Function(...NAMES, `return (${expr})`)(cx.r, cx.G, cx.OPEN, cx.RATED, cx.list, cx.p, cx.T, cx.resale, sum, won, md, ym, day, Math.max, Math.min, cx.today, cx.d.resale, cx.trade.at);
+// 계산 값이 보이는 글자와 같은가: 글자면 그대로, 수면 단위(억·만원 / 대 1 / 그 밖)에 맞춰 본다
+export function sameShown(shown, v) {
+  if (typeof v === 'string') return v === shown;
+  if (typeof v !== 'number' || !Number.isFinite(v)) return false;
+  if (/[억만]/.test(shown)) return shown.replace(/원$/, '') === won(Math.abs(v)).replace(/원$/, '');
+  const m = shown.match(/[\d,]+(?:\.(\d+))?/);
+  return !!m && Number(m[0].replace(/,/g, '')) === Number(v.toFixed(m[1]?.length || 0));
+}
+
+const LINK = /\[\[l:([^\[\]|]+)\|([\w-]+)\]\]/g, HL = /\[\[([yrg]):([^\[\]]+)\]\]/g;
+const plain = (t) => t.replace(LINK, '$1').replace(HL, '$2');
+// 줄 끝에서 갈라지면 읽기 나쁜 것(4억 / 7,048만원, 0.13대 / 1, A- / 10블록, 59 / ㎡)은 한 덩어리로 묶는다
+const nowrap = (h) => h.split(/(<[^>]+>)/).map((x) => (x.startsWith('<') ? x : x.replace(/\d+억 [\d,]+만원?~?|[\d,.]+대 1|[A-Z]-\d+(?:블록)?|[\d.]+㎡당?/g, (m) => `<span class="az-nw">${m}</span>`))).join('');
+const inline = (t, d) => nowrap(esc(t).replace(LINK, (_, s, k) => `<a href="${esc(d.live[k])}">${s}</a>`).replace(HL, (_, c, s) => `<mark class="az-hl ${c}">${s}</mark>`));
+
+// 표: 머리 [이름, …], 줄은 칸 배열 또는 { group }(묶음 이름 줄). 첫 칸만 글자, 나머지는 숫자 칸. 휴대폰에서도 접지 않는다(3~4칸, 덧붙는 말은 small로 아래 줄)
+const grid = (cap, head, rows) => `<table class="az-t az-hub-t az-hub-c${head.length}"><caption>${cap}</caption><thead><tr>${head.map((h, i) => `<th scope="col"${i ? ' class="n"' : ''}>${h}</th>`).join('')}</tr></thead><tbody>${rows.map((x) => (x.group ? `<tr class="az-hub-g"><th scope="colgroup" colspan="${head.length}">${x.group}</th></tr>` : `<tr>${x.map((c, i) => `<td${i ? ' class="n"' : ''}>${c}</td>`).join('')}</tr>`)).join('')}</tbody></table>`;
+const sm = (t) => `<small>${t}</small>`;
+const nameOf = (cx, x) => { const t = esc(cx.d.short[x.no] || x.name), u = cx.d.live[x.no]; return u ? `<a href="${esc(u)}">${t}</a>` : t; };
+
+const BLOCKS = {
+  // 지금 넣을 수 있는 공고 — 자료에서 접수가 안 끝난 것만
+  open: (cx) => `<p class="az-src">${ym(cx.today)} ${+cx.today.slice(8)}일 기준</p>` + (cx.OPEN.length ? cx.OPEN.map((x) => {
+    const c = cx.d.receipt?.[x.no], w = x.phases.find((q) => q.k === 'win'), tys = [...new Set(x.types.map((t) => t.area))].map((a) => { const ps = x.types.filter((t) => t.area === a); return [a, Math.max(...ps.map((t) => t.price)), sum(ps, (t) => t.general), sum(ps, (t) => t.special)]; });
+    const dates = c?.rows || [['접수', cx.receipt(x).start === cx.receipt(x).end ? cx.receipt(x).start : `${cx.receipt(x).start}~${cx.receipt(x).end}`]];
+    return `<div class="az-hub-open"><h3>${nameOf(cx, x)}</h3><dl>${[...dates.map(([k, v]) => [k, day(v)]), ...(w ? [['당첨 발표', day(w.date)]] : []), ['새로 뽑는 물량', `${n(x.fresh)}세대${sm(`특별공급 ${n(sum(x.types, (t) => t.special))} · 일반공급 ${n(sum(x.types, (t) => t.general))}`)}`], ['최고 분양가', tys.map(([a, pr]) => `<span class="az-nw">${Math.floor(a)}㎡ ${won(pr)}</span>`).join('<br>')], ['입주 예정', ym(x.move)]].map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl><p class="az-src"><a href="${esc(x.url)}">청약홈 공고 상세</a>${c?.where ? ` · 접수는 ${esc(c.where)}` : ''}</p></div>`;
+  }).join('') : '<p class="az-hub-none">지금 접수 중이거나 접수를 앞둔 분양 공고가 없습니다.</p>'),
+  // 지구 하나를 공고별로: 분양가와 1순위
+  area: (cx, b) => grid(b.caption, ['블록·단지', '최고 분양가', '1순위 경쟁률'], b.rows.flatMap(([title, g]) => [{ group: title }, ...cx.G[g].map((x) => {
+    const top = x.p84 ? [84, x.p84.price] : x.types.reduce((a, t) => (t.price > a[1] ? [Math.floor(t.area), t.price] : a), [0, 0]);
+    return [`${nameOf(cx, x)}${sm(`${dot(x.date)} · ${x.fresh < x.units ? `새로 ${n(x.fresh)}세대` : `${n(x.fresh)}세대`}`)}`, `${won(top[1]).replace('원', '')}${sm(`전용 ${top[0]}㎡`)}`, x.first ? `${rateText(x.first.rate)}${sm(`${n(x.first.req)}건 / ${n(x.first.sup)}세대`)}` : `<span class="az-hub-na">자료 없음</span>`];
+  })])),
+  // 신혼희망타운처럼 경쟁률이 없는 묶음: 새로 뽑는 세대와 한 면적의 분양가
+  units: (cx, b) => grid(b.caption, ['블록·공고', '뽑는 세대', `${b.m2}㎡ 최고가`], b.rows.flatMap(([title, g]) => [{ group: title }, ...cx.G[g].map((x) => [`${nameOf(cx, x)}${sm(dot(x.date))}`, `${n(x.fresh)}세대`, won(cx.p(x.no, b.m2)).replace('원', '')])])),
+  // 1순위 접수·남은 세대·가점
+  result: (cx, b) => grid(b.caption, ['단지 · 84㎡ 분양가', '1순위', '남은 세대', '최저 가점'], b.rows.flatMap(([title, g]) => [{ group: title }, ...cx.G[g].map((x) => [`${nameOf(cx, x)}${sm(`${dot(x.date)}${x.p84 ? ` · <span class="az-nw">${won(x.p84.price).replace('원', '')}</span>` : ''}`)}`, rateText(x.first.rate).replace('대 1', '<span class="az-hub-u">대 1</span>'), x.first.left ? n(x.first.left) : '0', x.score ? `${x.score.low}점` : '<span class="az-hub-na">-</span>'])])),
+  resale: (cx, b) => grid(b.caption, ['단지', '최근 거래 중앙값', '분양가와 차이'], cx.d.resale.rows.map((x) => { const s = cx.resale(x.no), q = cx.r(x.no); return [`${nameOf(cx, q)}${sm(`${dot(q.date)} 분양 ${won(q.p84.price).replace('원', '')}`)}`, `${won(s.mid).replace('원', '')}${sm(`${x.kind === 'silv' ? '분양권' : '매매'} ${s.n}건`)}`, `<span class="${s.diff < 0 ? 'az-hub-dn' : ''}">${s.diff < 0 ? '-' : '+'}${won(Math.abs(s.diff)).replace('원', '')}</span>`]; })),
+  price: (cx, b) => chart(cx, b),
+};
+
+// 84㎡ 최고 분양가를 공고일 순서로 찍은 그림. 스크립트 없이 좁은 화면용·넓은 화면용 두 장을 두고 CSS로 하나만 보인다(한 장을 줄이면 휴대폰에서 글자가 7px이 된다)
+export function chartRows(cx) { return cx.list.filter((x) => x.src === 'apt' && x.special === '일반' && !x.repeatOf && x.p84).sort((a, b) => (a.date < b.date ? -1 : 1)); }
+function chart(cx, b) {
+  const rows = chartRows(cx), t = (d) => Date.parse(d), y0 = +rows[0].date.slice(0, 4), y1 = +rows.at(-1).date.slice(0, 4) + 1, lo = Math.floor(Math.min(...rows.map((x) => x.p84.price)) / 1e4), hi = Math.ceil(Math.max(...rows.map((x) => x.p84.price)) / 1e4);
+  const draw = (W, H, k) => {
+    const L = 34, R = 8, T = 14, B = 26, X = (d) => L + ((t(d) - t(`${y0}-01-01`)) / (t(`${y1}-01-01`) - t(`${y0}-01-01`))) * (W - L - R), Y = (v) => T + ((hi * 1e4 - v) / ((hi - lo) * 1e4)) * (H - T - B), f = (v) => +v.toFixed(1);
+    const grids = Array.from({ length: hi - lo + 1 }, (_, i) => lo + i).map((e) => `<line class="g" x1="${L}" x2="${W - R}" y1="${f(Y(e * 1e4))}" y2="${f(Y(e * 1e4))}"/><text class="a" x="${L - 6}" y="${f(Y(e * 1e4) + 4)}" text-anchor="end">${e}억</text>`).join('');
+    const years = Array.from({ length: y1 - y0 }, (_, i) => y0 + i).map((y) => `<text class="a" x="${f((X(`${y}-01-01`) + X(`${y + 1}-01-01`)) / 2)}" y="${H - 6}" text-anchor="middle">${k === 'n' ? `${String(y).slice(2)}년` : `${y}년`}</text>`).join('');
+    const dots = rows.map((x) => { const cxx = f(X(x.date)), cy = f(Y(x.p84.price)); return x.cap ? `<circle class="c" cx="${cxx}" cy="${cy}" r="5"/>` : `<rect class="m" x="${f(cxx - 4.5)}" y="${f(cy - 4.5)}" width="9" height="9"/>`; }).join('');
+    const labels = b.labels.filter((l) => l[k]).map((l) => { const q = cx.r(l.no), [dx, dy, a] = l[k], x = f(X(q.date) + dx), y = f(Y(q.p84.price) + dy); return `<text class="l" x="${x}" y="${y}" text-anchor="${a}"><tspan>${esc(l.text)}</tspan>${l.price === false ? '' : `<tspan class="v" x="${x}" dy="14">${won(q.p84.price).replace('원', '')}</tspan>`}</text>`; }).join('');
+    return `<svg class="az-hub-${k}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(b.alt)}">${grids}${years}${dots}${labels}</svg>`;
+  };
+  return `<figure class="az-hub-fig"><p class="az-hub-key"><span class="c">분양가상한제 적용</span><span class="m">미적용(민간택지)</span></p>${draw(358, 380, 'n')}${draw(960, 420, 'w')}<figcaption class="az-src">${esc(b.note)}</figcaption></figure>`;
+}
+
+export function render(cx) {
+  const { d } = cx, para = (t) => `<p>${inline(t, d)}</p>`;
+  const body = [
+    ...d.lead.p.map((t, i) => `<p${i ? '' : ' class="az-hub-lead"'}>${inline(t, d)}</p>`),
+    ...d.sections.flatMap((s) => [`<h2>${inline(s.h, d)}</h2>`, ...s.body.map((x) => (typeof x === 'string' ? para(x) : x.ul ? `<ul>${x.ul.map((t) => `<li>${inline(t, d)}</li>`).join('')}</ul>` : x.src ? `<p class="az-src">${inline(x.src, d)}</p>` : BLOCKS[x.block](cx, x)))]),
+    `<h2>자료</h2><ul class="az-links">${d.sources.map(([t, u]) => `<li><a href="${esc(u)}">${esc(t)}</a></li>`).join('')}</ul>`,
+    `<p class="az-src">청약홈 자료를 받은 날 ${cx.at}. 접수 상태는 ${cx.today} 기준입니다. 신청 전에는 입주자모집공고 원문을 확인하시기 바랍니다.</p>`,
+  ].join('\n');
+  return `<div class="az az-page az-hub">\n${body}\n</div>`;
+}
+
+// 문장마다 [글, 근거 묶음]. 표·그림 이름과 주석도 글로 본다
+const textsOf = (d) => [
+  { at: '제목', s: { nums: d.titleNums || [] }, t: [d.title, d.description] }, { at: '도입', s: d.lead, t: d.lead.p },
+  ...d.sections.map((s) => ({ at: s.h, s, t: [s.h, ...s.body.flatMap((x) => (typeof x === 'string' ? [x] : x.ul || (x.src ? [x.src] : [x.caption, x.note, x.alt, ...(x.rows || []).map((y) => y[0]), ...(x.labels || []).map((l) => l.text)].filter(Boolean))))] })),
+];
+// 숫자로 세지 않는 것: 블록 이름(A-10·B6), 순위, 면적(그 지역 주택형에 있는지는 따로 본다), 3.3㎡당
+const strip = (t) => t.replace(/3\.3㎡당/g, '').replace(/[A-Z]-?\d+/g, '').replace(/[12]·?2?순위/g, '');
+
+export function lint(cx, html, posts) {
+  const { d } = cx, issues = [], areas = new Set(cx.list.flatMap((x) => x.types.map((t) => Math.floor(t.area))));
+  for (const { at, s, t } of textsOf(d)) {
+    const ok = [], all = t.map(plain), has = (x) => all.some((y) => y.includes(x));
+    for (const [shown, expr] of s.nums || []) {
+      try { const v = evalIn(cx, expr); if (!sameShown(shown, v)) issues.push(`${at}: 「${shown}」 — 자료로 계산하면 ${typeof v === 'number' ? +v.toFixed(3) : v} (${expr})`); else ok.push(shown); } catch (e) { issues.push(`${at}: 식을 계산하지 못함 ${expr} — ${e.message}`); }
+      if (!has(shown)) issues.push(`${at}: 근거만 있고 글에 없는 숫자 「${shown}」`);
+    }
+    for (const [shown, key, quote] of s.cite || []) {
+      if (!posts[key]?.includes(quote)) issues.push(`${at}: ${key} 글에 그 문장이 없음 「${quote}」`);
+      else if ((shown.match(/[\d,.]*\d/g) || []).some((x) => !quote.includes(x))) issues.push(`${at}: 옮긴 문장에 없는 숫자 「${shown}」`);
+      else ok.push(shown);
+      if (!has(shown)) issues.push(`${at}: 근거만 있고 글에 없는 사실 「${shown}」`);
+    }
+    for (const c of s.claims || []) { try { if (evalIn(cx, c) !== true) issues.push(`${at}: 이제 사실이 아닌 주장 — ${c}`); } catch (e) { issues.push(`${at}: 주장을 확인하지 못함 ${c} — ${e.message}`); } }
+    const uniq = [...new Set(ok)].sort((a, b) => b.length - a.length);
+    for (const y of all) {
+      let left = strip(y);
+      for (const x of uniq) left = left.split(strip(x)).join(' ');
+      left = left.replace(/(\d+)(?:·(\d+))?㎡/g, (m, a, b) => ([a, b].filter(Boolean).every((q) => areas.has(+q)) ? '' : m));
+      for (const m of left.match(/[\d,.]*\d/g) || []) issues.push(`${at}: 근거가 없는 숫자 ${m} — 「${y.slice(0, 60)}」`);
+      for (const w of BANNED) if (y.includes(w)) issues.push(`${at}: 금지 표현 「${w}」`);
+      for (const [re, why] of [[FAMILY, '가족 정보'], [MEDIA, '매체 흔적'], [CASUAL, '해요체'], [FORECAST, '가격 전망'], [/한 채/, '「한 채」'], [/\*\*/, '굵게 표시']]) if (re.test(y)) issues.push(`${at}: ${why} — 「${y.slice(0, 60)}」`);
+      if (y.match(PATH_RE)) issues.push(`${at}: 작업 파일 경로 — 「${y.slice(0, 60)}」`);
+      for (const [, , k] of (t.join(' ')).matchAll(LINK)) if (!d.live[k]) issues.push(`${at}: 공개 글 목록(live)에 없는 링크 ${k}`);
+    }
+  }
+  for (const [k, u] of Object.entries(d.live)) if (!posts[k] || deepUrl(JSON.parse(posts[k]), k) !== u) issues.push(`링크 주소가 글 자료와 다름: ${k}`);
+  for (const [no, c] of Object.entries(d.receipt || {})) { if (!posts[c.cite[0]]?.includes(c.cite[1])) issues.push(`접수일 근거가 글 자료에 없음: ${no}`); if (c.start !== c.rows[0][1] || c.end !== c.rows.at(-1)[1]) issues.push(`접수일이 줄과 다름: ${no}`); }
+  // 빠뜨린 공고: 경쟁률이 있는 분양 공고는 모두 결과 표에 있어야 한다(고른 것만 보여 주지 않게)
+  const shownNos = new Set(d.sections.flatMap((s) => s.body.filter((x) => x.block === 'result').flatMap((x) => x.rows.flatMap(([, g]) => d.groups[g]))));
+  for (const x of cx.RATED) if (!shownNos.has(x.no)) issues.push(`결과 표에 없는 공고: ${x.no} ${x.name}`);
+  // 지구 묶음: 이름·주소에 그 지구가 있는데 묶음에 없는 분양 공고
+  for (const [re, gs] of d.cover || []) { const inG = new Set(gs.flatMap((g) => d.groups[g])); for (const x of cx.list) if (x.src === 'apt' && new RegExp(re).test(`${x.name} ${x.address}`) && !inG.has(x.no)) issues.push(`지구 표에 없는 공고: ${x.no} ${x.name}`); }
+  if ((Date.parse(cx.today) - Date.parse(cx.at)) / 864e5 > 2) issues.push(`청약홈 자료가 ${cx.at}에 받은 것 — node zip/apply_data.mjs --refresh`);
+  if (/<script|<iframe|<form|\son\w+=|javascript:/i.test(html)) issues.push('본문에 스크립트·이벤트 속성이 있음(방화벽이 막음)');
+  if (/undefined|NaN|\[object|\[\[|\]\]|Infinity/.test(html)) issues.push(`빈 값이나 표시가 남음: ${html.match(/.{0,40}(?:undefined|NaN|\[object|\[\[|\]\]|Infinity)/)[0]}`);
+  for (const m of html.matchAll(/(\d+)월 ?(\d+)?일?/g)) if (+m[1] < 1 || +m[1] > 12 || +(m[2] || 1) > 31) issues.push(`없는 날짜 「${m[0]}」`);
+  const size = Buffer.byteLength(html);
+  if (size > 110e3) issues.push(`본문 ${size}바이트 — 116KB 한도에 가까움`);
+  return [...new Set(issues)];
+}
+
+export async function open(key, today = kst()) {
+  const d = JSON.parse(await readFile(join(ROOT, `zip/hubs/${key}.json`), 'utf8')), raw = await load(), cx = { ...contextOf(d, records(raw), await trades(d.resale), today), at: new Date(Date.parse(raw.at) + 9 * 36e5).toISOString().slice(0, 10) };
+  const keys = new Set([...Object.keys(d.live), ...Object.values(d.receipt || {}).map((c) => c.cite[0]), ...[d.lead, ...d.sections].flatMap((s) => (s.cite || []).map((c) => c[1]))]), posts = {};
+  for (const k of keys) posts[k] = await readFile(join(ROOT, `data/zip_deep/${k}.json`), 'utf8').catch(() => '');
+  return { d, cx, posts, html: render(cx) };
+}
+
+const FONT = '<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;600&amp;display=swap">';
+// 미리보기 틀: 실제 사이트의 머리(메뉴)는 간단히만 흉내 낸다. 본문은 사이트에 올릴 것과 같은 HTML
+const shell = (d, html, css) => `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(d.title)}</title><meta name="description" content="${esc(d.description)}">${FONT}<style>body{margin:0}
+${css}</style></head><body><header class="az-header"><div class="az-header-in"><a class="az-logo" href="https://auleezip.com/">우리의 집</a></div></header><main class="az-main"><div class="az-head"><p class="az-eyebrow">${esc(d.eyebrow)}</p><h1 class="az-title">${esc(d.title)}</h1></div><div class="az-content">
+${html}
+</div></main></body></html>`;
+
+async function preview(key, today) {
+  const { d, html } = await open(key, today), out = join(OUT, `${key}.html`);
+  await mkdir(OUT, { recursive: true });
+  await writeFile(out, shell(d, html, await readFile(join(ROOT, 'zip/site.css'), 'utf8')));
+  console.log(`${out} (본문 ${n(Buffer.byteLength(html))}바이트)`);
+}
+async function shot(key) {
+  const { chromium } = await import('playwright'), { blockAnalytics } = await import('./shot.mjs'), { pathToFileURL } = await import('node:url'), b = await chromium.launch();
+  try {
+    for (const w of [390, 1400]) {
+      const p = await b.newPage({ viewport: { width: w, height: w === 390 ? 844 : 1000 }, deviceScaleFactor: w === 390 ? 2 : 1 });
+      await blockAnalytics(p);
+      await p.goto(pathToFileURL(join(OUT, `${key}.html`)).href, { waitUntil: 'networkidle' });
+      const over = await p.evaluate(() => ({ page: document.documentElement.scrollWidth - innerWidth, wide: [...document.querySelectorAll('.az-hub *')].filter((e) => e.getBoundingClientRect().right > innerWidth + 0.5).map((e) => `${e.tagName}.${e.className?.baseVal ?? e.className}`).slice(0, 5) }));
+      await p.screenshot({ path: join(OUT, `${key}_${w}.png`), fullPage: true });
+      console.log(join(OUT, `${key}_${w}.png`), over.page > 0 || over.wide.length ? `가로 넘침 ${over.page}px ${over.wide.join(' ')}` : '가로 넘침 없음');
+      if (over.page > 0) process.exitCode = 1;
+    }
+  } finally { await b.close(); }
+}
+
+async function selfCheck(key) {
+  const assert = (await import('node:assert/strict')).default;
+  assert.deepEqual([rateText(0.1259), rateText(21766 / 434), rateText(6140.5)], ['0.13대 1', '50.2대 1', '6,140.5대 1']);
+  assert.deepEqual([sameShown('5억 8,670만원', 58670), sameShown('5억 8,670만원', 58671), sameShown('1,444세대', 1444), sameShown('0.57대 1', 0.5672), sameShown('0.58대 1', 0.5672), sameShown('2,780만원', -2780), sameShown('다섯', '다섯')], [true, false, true, true, false, true, true]);
+  const rs = resaleOf({ types: [{ area: 84.9607, price: 100 }] }, [{ ar: 84.96, amount: 90 }, { ar: 84.96, amount: 120 }, { ar: 84.96, amount: 500, direct: true }, { ar: 84.96, amount: 1, cancelled: true }, { ar: 59.9, amount: 1 }, { ar: 84.1, amount: 1 }]);
+  assert.deepEqual(rs, { n: 2, mid: 105, diff: 5, below: 1 }); // 직거래·해제·다른 면적은 빼고, 분양가를 모르는 면적도 뺀다
+  const o = await open(key, '2026-12-24'), bad = (f) => { const d = structuredClone(o.d); f(d); return lint({ ...o.cx, d }, o.html, o.posts); }, base = lint({ ...o.cx, d: o.d }, o.html, o.posts).length;
+  assert.ok(bad((d) => { d.lead.p[0] += ' 경쟁률은 7.77대 1입니다.'; }).some((x) => x.includes('근거가 없는 숫자 7.77')));
+  assert.ok(bad((d) => { d.lead.nums[0][1] = '1'; }).length > base && bad((d) => { d.lead.claims = ['1 === 2']; }).some((x) => x.includes('사실이 아닌')));
+  assert.ok(bad((d) => { d.sections[0].body.push('영상에서 본 내용이에요.'); }).filter((x) => /매체 흔적|해요체/.test(x)).length === 2);
+  assert.ok(lint(o.cx, `${o.html}<p onclick="x()">`, o.posts).some((x) => x.includes('이벤트')));
+  assert.equal([ym('2030-04'), ym('203004'), ym('2026-12-24')].join(), '2030년 4월,2030년 4월,2026년 12월');
+  assert.ok(lint(o.cx, `${o.html}<p>24월 24일</p>`, o.posts).some((x) => x.includes('없는 날짜')));
+  // 접수가 끝난 날로 옮기면 「지금 넣을 수 있는 공고」 주장이 걸려야 한다
+  const later = await open(key, '2027-02-01');
+  assert.ok(lint(later.cx, later.html, later.posts).some((x) => x.includes('이제 사실이 아닌 주장')) && later.html.includes('공고가 없습니다'));
+  console.log(`hub 점검 통과 (${key}: 공고 ${o.cx.list.length}건, 결과 표 ${o.cx.RATED.length}건, 84㎡ 그림 ${chartRows(o.cx).length}점)`);
+}
+
+if (process.argv[1]?.endsWith('hub.mjs')) {
+  const a = process.argv.slice(2), key = a.find((x) => /^[\w-]+$/.test(x) && !x.startsWith('--')), today = a.includes('--date') ? a[a.indexOf('--date') + 1] : undefined;
+  if (!key) { console.log('node zip/hub.mjs <key> --preview | --lint | --shot | --check'); process.exit(1); }
+  if (a.includes('--check')) await selfCheck(key);
+  if (a.includes('--lint')) { const o = await open(key, today), bad = lint(o.cx, o.html, o.posts); console.log(bad.length ? bad.map((x) => `- ${x}`).join('\n') : `${key} 검사 통과 (본문 ${n(Buffer.byteLength(o.html))}바이트)`); if (bad.length) process.exitCode = 1; }
+  if (a.includes('--preview')) await preview(key, today);
+  if (a.includes('--shot')) await shot(key);
+}

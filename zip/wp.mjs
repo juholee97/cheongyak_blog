@@ -16,6 +16,9 @@ export const heldEdit = (slug, hold = APT_EDIT_HOLD) => hold && slug.startsWith(
 export const APT_NEW_HOLD = true; // 2026-11-15 사용자 「멈추기」: 새 공고의 시세 비교(apt) 글은 따로 올리지 않는다 — 워드프레스에 없거나 공개 전인 apt 글을 만들거나 공개하지 않음. 계산·자료(deals.mjs·post.mjs → data/zip_posts)는 그대로 심층 분석 가격 절이 쓴다. 공개된 apt 글은 그대로(APT_EDIT_HOLD). 풀려면 false
 export const heldNew = (slug, status, hold = APT_NEW_HOLD) => hold && slug.startsWith('apt-') && status !== 'publish';
 
+// 지역 페이지로 합쳐 내린 옛 글(2026-12-24, zip/retire.mjs --go만 쓴다): { 안쪽 이름: { id, to(지역 페이지 주소), nos(공고번호들) … } }. 파일이 없으면 합친 글이 없는 것이라 매일 실행은 예전과 같다. 깨진 파일이면 멈춘다(빈 것으로 보면 내린 글을 다시 공개한다)
+export const loadRetired = async () => JSON.parse(await readFile(join(ROOT, 'data/zip_retired.json'), 'utf8').catch((e) => { if (e.code === 'ENOENT') return '{}'; throw e; }));
+
 export const env = async (k) => process.env[k] || (await readFile(join(ROOT, '.env'), 'utf8').catch(() => '')).match(new RegExp(`^${k}=(.+)$`, 'm'))?.[1]?.trim();
 
 export async function wp(path, { method = 'GET', body } = {}) {
@@ -90,6 +93,8 @@ export const sigOf = (post, at, now) => [post.title, post.html, post.excerpt, po
 export const sendSlug = (post) => post.wpSlug || post.slug; // 워드프레스에 보내는 주소
 // post.slug = 안쪽 이름(저장 표시·단계 장부·로그, 심층 분석은 deep-<키>), post.wpSlug = 워드프레스 주소(없으면 post.slug)
 export async function upsert(post, at, now = false) {
+  const gone = (await loadRetired())[post.slug];
+  if (gone) { console.log(`건너뜀 ${post.slug}: 지역 페이지로 합친 글(${gone.to}) — 되돌리려면 zip/retire.mjs --undo`); return { id: gone.id, link: gone.to, status: 'retired', ok: false }; }
   const u = await unchanged(`post:${post.slug}`, sigOf(post, at, now));
   if (u.hit) return { id: u.hit.id, link: u.hit.link, status: u.hit.status, ok: true, skipped: true };
   // 글 찾기: 저장 표시의 id → 워드프레스 주소 → 안쪽 이름 순. 주소가 바뀐 글을 새 글로 다시 만들지 않게(2026-11-16)

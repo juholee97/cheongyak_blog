@@ -9,7 +9,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ROOT } from '../tistory/common.mjs';
-import { upsert, upsertPage, uploadMedia, wp, heldNew } from './wp.mjs';
+import { upsert, upsertPage, uploadMedia, wp, heldNew, loadRetired } from './wp.mjs';
 import { closedOf, planOf, liveDeep } from './post.mjs';
 export { planOf }; // zip/sh_write.mjs가 여기서 불러 쓴다
 import { openPage, methodPage, aboutPage, privacyPage, saleList, deepList, rentList, withSchedule, rentals, resultsPage } from './pages.mjs';
@@ -115,10 +115,11 @@ if (process.argv.includes('--check')) {
   // 공개한 공고 장부: 자료가 일시적으로 비어도(예: 지도 사용량 한도) 「현재 열린 공고」 페이지에서 글이 빠지지 않게 쌓아 둔다
   const regFile = join(ROOT, 'data/zip_registry.json'), reg = JSON.parse(await readFile(regFile, 'utf8').catch(() => '{}'));
   const oi = process.argv.indexOf('--only'), only = oi > 0 ? process.argv[oi + 1].split(',') : null; // --only 공고번호: 그 글만 올린다(고정 페이지는 장부로 늘 갱신)
-  const seen = new Set(), live = [], pagesOnly = process.argv.includes('--pages'), store = await loadLog(), stages = await loadStages();
+  const seen = new Set(), live = [], pagesOnly = process.argv.includes('--pages'), store = await loadLog(), stages = await loadStages(), retired = await loadRetired(); // retired: 지역 페이지로 합친 글(zip/retire.mjs) — 올리기·제목 표시·목록에서 빼고 달력 링크는 지역 페이지로
   for (const r of pagesOnly ? [] : items.filter((x) => !x.skip)) {
     const post = JSON.parse(await readFile(join(ROOT, 'data/zip_posts', `${r.no}.json`), 'utf8').catch(() => 'null'));
     if (!post || seen.has(post.slug) || (only && !only.includes(r.no))) continue; // 합쳐진 공고는 글이 하나
+    if (retired[post.slug]) continue;
     if (isEnded(stages, post.slug) && !process.argv.includes('--include-ended')) continue; // [종료]는 더 고치지 않는다(zip/stage.mjs). 글 틀을 바꿨을 때만 --include-ended
     seen.add(post.slug);
     const phases = items.filter((x) => x.name === r.name).flatMap((x) => x.phases || []);
@@ -148,13 +149,13 @@ if (process.argv.includes('--check')) {
     for (const u of sh) if (u.result && !u.result.insufficient) (by[u.id] ||= []).push(Math.round(u.result.ratio * 100));
     for (const [id, rs] of Object.entries(by)) { const lo = Math.min(...rs), hi = Math.max(...rs); res[id] = { text: `월세가 주변 거래의 ${lo === hi ? lo : `${lo}~${hi}`}%` }; }
     // 첫 화면 오른쪽 「심층 분석」(zip/deep.mjs로 공개한 글 — 다루는 공고번호는 data/deep_folders.json)
-    const fo = Object.values(await deepFolders()), deeps = (await allDeep()).filter((d) => liveDeep(d)).map((d) => ({ ...d, nos: fo.find((n) => n[0] === d.key) || [d.key] }));
+    const fo = Object.values(await deepFolders()), deeps = (await allDeep()).filter((d) => liveDeep(d) && !retired[`deep-${d.key}`]).map((d) => ({ ...d, nos: fo.find((n) => n[0] === d.key) || [d.key] }));
     // 첫 화면 공고 표·일정은 티스토리 청약달력과 같은 수집본(schedule.json)에서 열린 공고를 거의 다 받는다(2026-10-31 사용자) — 글이 없는 공고는 청약홈·LH·SH 공고로 잇는다
     const { items: sched } = await (await import('../posts/weekly.mjs')).loadData().catch(() => ({ items: [] }));
     for (const d of deeps) d.r = sched.find((it) => d.nos.includes(noOf(it))); // 표에 없는 공고(임대·지난 공고)의 지역·구분·일정 — 첫 화면 고르는 칸이 쓴다
     // 제목 앞 [종료](옛 [신청마감]은 뗀다): 공개된 글 제목을 고치고, 아래 목록·첫 화면에도 같은 제목을 쓴다
     const posts = {};
-    for (const r of Object.values(reg)) { const j = JSON.parse(await readFile(join(ROOT, 'data/zip_posts', `${r.slug || r.no}.json`), 'utf8').catch(() => 'null')); if (j) posts[r.no] = { title: j.title, excerpt: j.excerpt, link: `https://auleezip.com/${j.slug}/`, slug: j.slug, phases: r.phases }; }
+    for (const r of Object.values(reg)) { const j = JSON.parse(await readFile(join(ROOT, 'data/zip_posts', `${r.slug || r.no}.json`), 'utf8').catch(() => 'null')); if (j && !retired[j.slug]) posts[r.no] = { title: j.title, excerpt: j.excerpt, link: `https://auleezip.com/${j.slug}/`, slug: j.slug, phases: r.phases }; }
     const deepPhases = (d) => d.nos.flatMap((n) => reg[n]?.phases || sched.filter((it) => noOf(it) === n).flatMap((it) => it.phases || []));
     await stampLive([...Object.values(posts).filter((p) => p.slug?.startsWith('apt-')).map(({ slug, title, phases }) => ({ slug, title, phases: phases || [] })), ...deeps.map((d) => ({ slug: `deep-${d.key}`, title: d.title, phases: deepPhases(d), id: d.id }))], stages, today);
     for (const p of Object.values(posts)) p.title = stamped(p.title, stages[p.slug]?.stage);
@@ -162,6 +163,7 @@ if (process.argv.includes('--check')) {
     // 달력이 공고에서 우리의 집 글로 잇는 목록(2026-11-10 티스토리 개편): 공고번호 → 심층 분석, 없으면 시세 비교. 크롤러는 data/를 못 보니 crawler/에 둔다
     const idx = JSON.parse(await readFile(join(ROOT, 'data/zip_posts/index.json'), 'utf8').catch(() => '{}')), liveSlugs = new Set(Object.values(posts).map((p) => p.slug)), zipLinks = {};
     for (const [no, slug] of Object.entries(idx)) if (liveSlugs.has(slug)) zipLinks[no] = `https://auleezip.com/${slug}/`;
+    for (const g of Object.values(retired)) for (const n of g.nos) zipLinks[n] = g.to; // 심층 분석이 남아 있는 공고는 아래에서 그 글로 덮는다
     for (const d of deeps) for (const n of d.nos) zipLinks[n] = calLink(d);
     await (await import('node:fs/promises')).writeFile(join(ROOT, 'crawler/auleezip_links.json'), JSON.stringify(Object.fromEntries(Object.entries(zipLinks).sort()), null, 1) + '\n');
     // 조감도(data/zip_views.json, zip/views.mjs)를 미디어로 먼저 올린다 — 첫 화면 격자도 같은 그림을 쓰니 페이지보다 먼저(2026-11-05: 나중에 올려 새 그림이 첫 화면에 하루 늦게 붙던 것)
