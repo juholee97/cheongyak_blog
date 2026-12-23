@@ -4,15 +4,17 @@
 // node zip/site.mjs --purge    WP Super Cache 전체 비우기(글·페이지를 고친 뒤 — 이 사이트는 글을 고쳐도 캐시를 자동으로 안 비운다)
 // 되돌리기: 워드프레스 사이트 편집기에서 템플릿 「초기화」, 또는 REST DELETE templates/twentytwentyfive//single 등
 import { readFile } from 'node:fs/promises';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ROOT } from '../tistory/common.mjs';
 import { wp } from './wp.mjs';
+import { FRONT_LIVE } from './front.mjs'; // 새 첫 화면 스위치(2026-12-24). 꺼져 있으면 아래 FRONT_TEMPLATE·frontHeader는 올라가지 않는다
 
 const THEME = 'twentytwentyfive', SITE = 'https://auleezip.com';
 // url은 구조화 데이터의 sameAs로 나간다(호스팅 기본 주소 juholee97.mycafe24.com이 나가던 것) — 같은 사람이 쓰는 티스토리로
 export const AUTHOR = { name: 'aulee', nickname: 'aulee', slug: 'aulee', url: 'https://aulee.tistory.com/', description: '청약 공고의 분양가를 주변 실거래와 맞춰 보는 「우리의 집」과 청약 일정을 정리하는 「우리의 청약달력」을 운영합니다.' };
 // 한글 글꼴: 구글 글꼴 조각(쓰인 글자만 받음). 사이트 서버에 두면 188조각 @font-face가 모든 페이지에 붙어 오히려 무거워진다
-const FONT = '<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;600&amp;family=Noto+Serif+KR:wght@700&amp;display=swap">';
+export const FONT = '<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;600&amp;family=Noto+Serif+KR:wght@700&amp;display=swap">';
 // 로고 「우리의 집」: 우리 위에 aulee, 집 위에 zip(루비) — 주소 auleezip.com을 그대로 읽게 한다(2026-10-29 사용자: 이름은 우리의 집, aulee는 디자인으로)
 export const LOGO = `<a class="az-logo" href="${SITE}/" rel="home" aria-label="우리의 집"><ruby>우리<rt aria-hidden="true">aulee</rt></ruby>의 <ruby>집<rt aria-hidden="true">zip</rt></ruby></a>`;
 // 첫 화면이 심층 분석이 됐다(2026-11-10): 메뉴 「심층 분석」은 첫 화면으로, 전체 목록은 첫 화면의 「전체 보기」로
@@ -105,7 +107,35 @@ const archive = `${part('header')}
 <!-- /wp:group -->
 ${part('footer')}`;
 
-export const TEMPLATES = { single, page, archive }, PARTS = { header, footer };
+/* ---------- 새 첫 화면(FRONT_LIVE일 때만) ---------- */
+// 첫 화면 템플릿: 머리·바닥 파트를 쓰지 않는다(본문 zip/front.mjs가 자기 머리와 바닥을 갖고 있다). CSS는 이 템플릿 안 <style>이라 다른 페이지는 받지 않는다.
+// <style>이 남는 근거: 2026-10-30~11-10 첫 화면 본문이 글 안 <style>을 달고 같은 길(REST + 애플리케이션 비밀번호)로 올라갔고(커밋 eb3d186 — 올린 뒤 원문 대조 통과), 지금 머리 파트의 <link>도 그대로 남아 있다(권한이 없는 계정이면 둘 다 지워진다)
+const FRONT_CSS = join(ROOT, 'zip/front.css');
+export const FRONT_TEMPLATE = existsSync(FRONT_CSS) ? `<!-- wp:html -->
+${FONT}<style>${readFileSync(FRONT_CSS, 'utf8').replace(/\r/g, '').trim()}</style>
+<!-- /wp:html -->
+<!-- wp:group {"tagName":"main","className":"hp-main","layout":{"type":"default"}} -->
+<main class="wp-block-group hp-main"><!-- wp:post-content {"className":"hp-content","layout":{"type":"default"}} /--></main>
+<!-- /wp:group -->` : null;
+// 안쪽 페이지 머리: 첫 화면과 같은 먹색 띠·흰 로고·노란 루비. 휴대폰에서는 로고 줄과 메뉴 줄로 나뉜다
+export const FRONT_NAV = [['청약 일정', `${SITE}/#open`], ['청약 결과', `${SITE}/results/`], ['분석 글', `${SITE}/category/심층-분석/`], ['비교 기준', `${SITE}/method/`]];
+export const frontHeader = `<!-- wp:html -->
+${FONT}<style>
+.az-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 20px;padding:10px clamp(20px,4.6vw,72px);background:#17212b;color:#fff;font-size:16px;font-weight:400;line-height:1.6;letter-spacing:normal}
+.az-bar a{color:#fff;text-decoration:none}
+.az-bar a:hover{color:#fff}
+.az-bar :focus-visible{outline:3px solid #ffd84d;outline-offset:3px}
+.az-bar .az-logo{padding-top:6px;font-size:23px;line-height:1.3}
+.az-bar .az-logo rt{font-size:10px;color:#ffd84d;padding:0}
+.az-bar nav{display:flex;flex-wrap:wrap;gap:0 clamp(14px,2.4vw,34px)}
+.az-bar nav a{display:inline-flex;align-items:center;min-height:44px}
+.az-bar nav a:hover{text-decoration:underline;text-decoration-color:#ffd84d;text-decoration-thickness:3px!important;text-underline-offset:8px}
+@media (max-width:640px){.az-bar{padding-block:6px 2px}.az-bar nav{width:100%;gap:0 20px;font-size:15px}}
+</style>
+<div class="az-bar">${LOGO}<nav aria-label="주 메뉴">${FRONT_NAV.map(([label, url]) => `<a href="${encodeURI(url)}">${label}</a>`).join('')}</nav></div>
+<!-- /wp:html -->`;
+
+export const TEMPLATES = { single, page, archive, ...(FRONT_LIVE && FRONT_TEMPLATE ? { 'front-page': FRONT_TEMPLATE } : {}) }, PARTS = { header: FRONT_LIVE ? frontHeader : header, footer };
 
 export async function purge() {
   const env = await readFile(join(ROOT, '.env'), 'utf8');
@@ -135,8 +165,8 @@ async function apply(go) {
   // 3) 템플릿·파트
   for (const [kind, map] of [['templates', TEMPLATES], ['template-parts', PARTS]]) {
     for (const [slug, content] of Object.entries(map)) {
-      const cur = await wp(`${kind}/${THEME}//${slug}?context=edit`);
-      if (cur.content?.raw?.trim() !== content.trim()) todo.push([`${kind === 'templates' ? '템플릿' : '파트'} ${slug}${cur.source === 'theme' ? '(테마 기본 → 사용자 수정)' : ''}`, () => wp(`${kind}/${THEME}//${slug}`, { method: 'POST', body: { content } }), async () => (await wp(`${kind}/${THEME}//${slug}?context=edit`)).content.raw.trim() === content.trim()]);
+      const cur = await wp(`${kind}/${THEME}//${slug}?context=edit`).catch((e) => { if (slug === 'front-page' && /HTTP 404/.test(e.message)) return null; throw e; }); // front-page는 테마에 없어 처음엔 새로 만든다
+      if (cur?.content?.raw?.trim() !== content.trim()) todo.push([`${kind === 'templates' ? '템플릿' : '파트'} ${slug}${!cur ? '(새로 만듦)' : cur.source === 'theme' ? '(테마 기본 → 사용자 수정)' : ''}`, () => (cur ? wp(`${kind}/${THEME}//${slug}`, { method: 'POST', body: { content } }) : wp(kind, { method: 'POST', body: { slug, title: '첫 화면', content } })), async () => (await wp(`${kind}/${THEME}//${slug}?context=edit`)).content.raw.trim() === content.trim()]);
     }
   }
   if (!todo.length) console.log('바꿀 것 없음');
