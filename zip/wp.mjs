@@ -99,7 +99,8 @@ export async function upsert(post, at, now = false) {
   if (old?.status === 'publish' && !at && !now) throw new Error(`이미 공개된 글(${old.link}) — 고치려면 --at 없이 따로 결정`);
   if (heldNew(post.slug, old?.status)) { console.log(`미룸 ${post.slug}: 새 공고 시세 비교 글은 따로 올리지 않음(2026-11-15 멈추기)`); return { id: old?.id ?? null, link: old?.link || '', status: 'stopped', ok: false }; }
   // 서치 콘솔 비율이 오르면 새 글만 멈춘다(zip/index_watch.mjs). 임시글(at·now 없음)과 기존 글 고치기는 막지 않는다
-  if (!old && (at || now)) { const hold = await (await import('./index_watch.mjs')).holdReason(); if (hold) { console.log(`새 글 보류 ${post.slug}: ${hold}`); return { id: null, link: '', status: 'held', ok: false }; } }
+  // 임시글로 돌려 둔 글을 다시 예약·공개하는 것도 새 글이다(2026-12-23 시흥거모 A-10)
+  if ((!old || old.status === 'draft') && (at || now)) { const hold = await (await import('./index_watch.mjs')).holdReason(); if (hold) { console.log(`새 글 보류 ${post.slug}: ${hold}`); return { id: old?.id ?? null, link: old?.link || '', status: 'held', ok: false }; } }
   // 천천히 풀기(2026-12-13 사용자 「주 2~3편 풀기」): --release … --weekly·--daily로 푼 동안 새 공개 글은 공개되는 날의 주(월~일)·그날 한도까지만.
   // 임시글로 먼저 올려 둔 글을 처음 공개·예약하는 것도 새 글로 센다(deep.mjs --draft 뒤 --publish). 이미 공개·예약된 글 고치기는 세지 않는다
   if ((!old || old.status === 'draft') && (at || now)) {
