@@ -650,3 +650,95 @@ body:has(.az-deep-post) .az-head>*{max-width:880px}
 
 /* 첫 화면 임대 공고(아파트·오피스텔) — 매매 표와 따로(2026-11-03) */
 .az-rentbox{margin-top:44px}.az-rentbox h2{font-size:20px;margin:0 0 6px}.az-rentbox .az-flead{margin:0 0 10px}
+
+/* ===== 지역 페이지(zip/hub.mjs) 시작 — 개편 시안 2026-12-24, 승인 전. 이 아래는 .az-hub 안에서만 쓴다 ===== */
+.az-hub>p{line-height:1.75}
+.az-hub>.az-hub-lead{font-size:18.5px;line-height:1.7;letter-spacing:-0.01em}
+.az-hub>h2{margin-top:40px;text-wrap:balance}
+.az-hub>.az-src{max-width:720px}
+.az-hub-open{border-top:2px solid var(--az-ink);max-width:720px}
+.az-hub-open h3{font-size:18px;margin:14px 0 6px}
+.az-hub-open dl{margin:0 0 10px;display:grid;grid-template-columns:1fr 1fr;column-gap:32px}
+.az-hub-open dl>div{display:grid;grid-template-columns:104px minmax(0,1fr);gap:0 10px;padding:9px 0;border-top:1px solid var(--az-line);align-items:baseline}
+.az-hub-open dt{font-size:13.5px;color:var(--az-sub)}
+.az-hub-open dd{margin:0;font-size:16px;line-height:1.5}
+.az-hub-open small{display:block;font-size:13px;color:var(--az-sub)}
+.az-hub-none{border-top:2px solid var(--az-ink);border-bottom:1px solid var(--az-line);padding:14px 0;max-width:720px}
+.az-hub .az-hub-t{max-width:720px;table-layout:fixed;font-variant-numeric:tabular-nums}
+.az-hub-t caption{text-align:left;font-size:15px;font-weight:600;padding:0 0 8px;color:var(--az-ink)}
+.az-hub-t th.n{text-align:right}
+.az-hub-t thead th{background:none}.az-hub-t thead th:first-child{padding-left:0}
+.az-hub-t td:first-child{padding-left:0}.az-hub-t td:last-child,.az-hub-t th:last-child{padding-right:4px}
+.az-hub-t .az-hub-g th{background:none;border-top:0;border-bottom:1px solid var(--az-gray);color:var(--az-ink);font-size:14px;padding:18px 0 6px;white-space:normal}
+.az-hub-c3 th:first-child{width:46%}.az-hub-c4 th:first-child{width:46%}
+.az-hub-u{font-size:12.5px;color:var(--az-sub);margin-left:2px}
+.az-hub-na{color:var(--az-sub);font-size:13.5px}
+.az-hub-dn{color:var(--az-dn)}
+.az-hub-fig{margin:0}
+.az-hub-key{display:flex;gap:18px;font-size:13.5px;color:var(--az-sub);margin:0 0 4px}
+.az-hub-key span::before{content:"";display:inline-block;width:10px;height:10px;margin-right:6px}
+.az-hub-key .c::before{background:var(--az-blue);border-radius:50%}.az-hub-key .m::before{background:var(--az-up)}
+.az-hub-fig svg{display:block;width:100%;height:auto;font-family:var(--az-font)}
+.az-hub-fig .g{stroke:var(--az-line);stroke-width:1}
+.az-hub-fig .c{fill:var(--az-blue)}.az-hub-fig .m{fill:var(--az-up)}
+.az-hub-fig circle,.az-hub-fig rect{stroke:#fff;stroke-width:1.5}
+.az-hub-fig .a{font-size:12px;fill:var(--az-sub)}
+.az-hub-fig .l{font-size:12px;fill:var(--az-ink);paint-order:stroke;stroke:#fff;stroke-width:4px;stroke-linejoin:round}
+.az-hub-fig .l .v{fill:var(--az-sub)}
+.az-hub-fig svg.az-hub-n{display:none}
+@media (max-width:640px){
+  .az-hub>.az-hub-lead{font-size:17.5px}
+  .az-hub-open dl{grid-template-columns:1fr}
+  .az-hub-t{font-size:14.5px}
+  .az-hub-t th{padding-left:4px;padding-right:4px}.az-hub-t td{padding-left:4px;padding-right:4px}
+  .az-hub-c3 th:first-child{width:43%}.az-hub-c3 th:last-child{width:31%}.az-hub-c4 th:first-child{width:42%}
+  .az-hub-t .az-hub-g th,.az-hub-t thead th:first-child,.az-hub-t td:first-child{padding-left:0}.az-hub-t th:last-child,.az-hub-t td:last-child{padding-right:0}
+  .az-hub-fig svg.az-hub-n{display:block}.az-hub-fig svg.az-hub-w{display:none}
+}
+/* ===== 지역 페이지 끝 ===== */
+
+/* ===== 새 첫 화면·전국 결과(zip/home.mjs) 시작 — 개편 시안 2026-12-24, 승인 전. 표 모양은 위 .az-hub를 그대로 쓰고, 여기는 .az-hm(첫 화면)·.az-rs(결과) 안에서만 쓴다 ===== */
+.az-hm section{min-width:0;max-width:720px}
+.az-hm section h2{font-size:clamp(19px,0.5vw + 16px,21px);margin:0 0 10px}
+.az-hm section p{margin:0;line-height:1.75}
+.az-hm section .az-src{margin-top:10px;line-height:1.65}
+.az-hm section p+.az-hub-t{margin-top:12px}
+.az-hm-go{display:flex;flex-wrap:wrap;gap:6px 5px}
+.az-hm-go a{font-size:14.5px;line-height:1.4;padding:7px 8px;border:1px solid var(--az-line);border-radius:4px;color:var(--az-ink);text-decoration:none;white-space:nowrap}
+.az-hm-go a:hover{border-color:var(--az-blue)}
+.az-hm-go span{font-weight:600;color:var(--az-blue)}
+.az-hm-n{font-weight:400;color:var(--az-sub);margin-left:4px}
+.az-hm-d{display:block}
+.az-hm .az-hub-t .n small{white-space:normal}
+.az-hm .az-hub-t tbody tr:target td,.az-rs .az-hub-t tbody tr:target td{background:#f4f7fb}
+.az-hm-t thead+tbody .az-hub-g:first-child th{padding-top:12px}
+.az-hm-more{font-size:15px}.az-hm section .az-hm-more{margin-top:12px}
+.az-hm-area .az-hub-c3 th:first-child{width:28%}.az-hm-area .az-hub-c3 th:last-child{width:31%}
+.az-rs-list{max-width:720px}
+.az-rs-h,.az-rs-d summary{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,.8fr) minmax(0,1fr) minmax(0,1.2fr);gap:0 8px;margin:0;text-align:right;font-variant-numeric:tabular-nums}
+.az-rs-h{font-size:12.5px;font-weight:600;color:var(--az-sub);line-height:1.55;padding:9px 4px 9px 0;border-top:2px solid var(--az-ink);border-bottom:1px solid var(--az-ink)}
+.az-rs-h .r,.az-rs-d .r{text-align:left}
+.az-rs-d{border-bottom:1px solid #c9d2da}
+.az-rs-d summary{cursor:pointer;font-size:15px;line-height:1.55;padding:11px 4px 11px 0;list-style:none}
+.az-rs-d summary::-webkit-details-marker{display:none}
+.az-rs-d .r{font-weight:600;color:var(--az-blue)}
+.az-rs-d .r::before{content:"";display:inline-block;width:6px;height:6px;margin:0 10px 2px 2px;border-right:1.5px solid var(--az-sub);border-bottom:1.5px solid var(--az-sub);transform:rotate(-45deg)}
+.az-rs-d[open] .r::before{transform:rotate(45deg);margin-bottom:4px}
+.az-rs-d[open]{padding-bottom:26px}
+.az-rs-d .az-src{margin:4px 0 10px}
+@media (min-width:1000px){
+  .az.az-hm{grid-template-columns:minmax(0,720px) minmax(0,400px);column-gap:72px;row-gap:28px;grid-template-rows:auto auto auto 1fr}
+  .az-hm>.az-hm-go{display:none}
+  .az-hm>.az-hm-area{grid-column:2;grid-row:1 / span 5}
+}
+@media (max-width:640px){
+  .az-hm.az{row-gap:16px}
+  .home .az-hm{margin-top:-10px}body:has(.az-hm) .az-header-in{padding-left:16px;padding-right:16px}
+  .az-hm section{margin-top:12px}
+  .az-hm>.az-hm-open{margin-top:4px}
+  .az-hm-open .az-hub-c3 th:first-child{width:39%}.az-hm-open .az-hub-c3 th:last-child{width:27%}.az-hm-d{font-size:14px}
+  .az-hm-r.az-hub-c3 th:first-child{width:52%}.az-hm-r.az-hub-c3 th:last-child{width:20%}
+  .az-rs .az-hub-c3 th:first-child{width:44%}.az-rs .az-hub-c3 th:last-child{width:24%}
+  .az-rs .az-hub-c4 th:first-child{width:38%}.az-rs .az-hub-c4 th:nth-child(2){width:24%}.az-rs .az-hub-c4 th:nth-child(3){width:18%}
+}
+/* ===== 새 첫 화면·전국 결과 끝 ===== */
