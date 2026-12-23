@@ -6,6 +6,7 @@
 // node zip/index_watch.mjs --add --date 2026-11-10 --indexed 70 --posts 80 --crawled deep-1,apt-2 [--note 메모]
 // node zip/index_watch.mjs --release 이유      품질을 고친 뒤 사용자 판단으로 보류를 푼다(다음 기록과 비교는 계속한다)
 // node zip/index_watch.mjs --release 이유 --weekly 3 --daily 1   천천히 풀기(2026-12-13 사용자 「주 2~3편 풀기」): 새 공개 글을 한 주(월~일) 3편·하루 1편까지만(wp.mjs upsert가 센다)
+// node zip/index_watch.mjs --hold 이유          사용자가 새 글을 멈춘다(2026-12-23 「멈추고」): 비율과 상관없이 --release 전까지 새 글을 막는다
 // node zip/index_watch.mjs --check             계산 점검
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -20,7 +21,8 @@ export function holdFrom(rows) {
   for (let i = 1; i < rows.length; i++) {
     const prev = rows[i - 1], cur = rows[i];
     if (cur.released) hold = '';
-    else if (rate(cur) > rate(prev)) hold = `색인 안 된 글 비율이 올랐습니다(${prev.date} ${pct(prev)} → ${cur.date} ${pct(cur)}). 품질을 고친 뒤 node zip/index_watch.mjs --release 이유`;
+    if (cur.hold) hold = `사용자가 새 글을 멈춤: ${cur.hold}. 다시 올리는 것은 사용자 결정 뒤 node zip/index_watch.mjs --release 이유`;
+    else if (!cur.released && rate(cur) > rate(prev)) hold = `색인 안 된 글 비율이 올랐습니다(${prev.date} ${pct(prev)} → ${cur.date} ${pct(cur)}). 품질을 고친 뒤 node zip/index_watch.mjs --release 이유`;
   }
   return hold;
 }
@@ -73,6 +75,13 @@ if (process.argv[1]?.endsWith('index_watch.mjs')) {
     assert.equal(holdFrom([R('a', 5), R('b', 6, 100, { released: '고침' }), R('c', 6)]), '');
     assert.ok(holdFrom([R('a', 5), R('b', 6, 100, { released: '고침' }), R('c', 7)]).includes('b 6.0% → c 7.0%'));
     assert.equal(holdFrom([R('a', 5), R('b', 6), R('c', 6, 100, { released: '고침' })]), ''); // 맨 뒤 줄 --release로 풀림
+    // 사용자 멈춤(--hold): 비율이 내려가도 유지, 한도도 쓰지 않음, 나중 --release로만 풀림
+    const H = { hold: '2-15까지' };
+    assert.ok(holdFrom([R('a', 5), R('b', 4, 100, H)]).includes('사용자가 새 글을 멈춤: 2-15까지'));
+    assert.ok(holdFrom([R('a', 5), R('b', 4, 100, H), R('c', 3)]).includes('사용자가'));
+    assert.equal(capFrom([R('a', 5), R('b', 4, 100, { released: '천천히', weekly: 3 }), R('c', 3, 100, H)]), null);
+    assert.ok(holdFrom([R('a', 5), R('b', 4, 100, { released: '천천히', weekly: 3, ...H })]).includes('사용자가')); // 같은 줄이면 멈춤이 이긴다
+    assert.equal(holdFrom([R('a', 5), R('b', 4, 100, H), R('c', 3, 100, { released: '다시' })]), '');
     // 천천히 풀기(2026-12-13): 가장 최근 --release 줄의 한도, 그냥 --release는 한도 없음(null), 보류 중이면 null
     const W = { released: '주 3편', weekly: 3, daily: 1 };
     assert.equal(capFrom([]), null);
@@ -106,12 +115,15 @@ if (process.argv[1]?.endsWith('index_watch.mjs')) {
     if (a.includes('--add')) {
       rows.push({ date: arg('--date'), indexed: +arg('--indexed'), posts: +arg('--posts'), crawled: (arg('--crawled') || '').split(',').filter(Boolean), ...(arg('--note') && { note: arg('--note') }) });
       await writeFile(FILE, JSON.stringify(rows, null, 1));
+    } else if (arg('--hold')) {
+      rows.at(-1).hold = arg('--hold');
+      await writeFile(FILE, JSON.stringify(rows, null, 1));
     } else if (arg('--release')) {
       // --weekly·--daily: 1 이상 정수만. 둘 다 없으면 한도 없이 다 푼다(같은 줄에 남은 예전 한도도 지운다)
       const n = (k) => { const v = arg(k); if (v == null) return null; if (!/^[1-9]\d*$/.test(v)) { console.log(`${k}는 1 이상 정수: ${v}`); process.exit(4); } return +v; };
       const last = rows.at(-1), weekly = n('--weekly'), daily = n('--daily');
       last.released = arg('--release');
-      delete last.weekly; delete last.daily;
+      delete last.weekly; delete last.daily; delete last.hold;
       if (weekly != null) last.weekly = weekly;
       if (daily != null) last.daily = daily;
       await writeFile(FILE, JSON.stringify(rows, null, 1));
