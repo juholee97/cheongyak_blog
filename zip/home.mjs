@@ -1,8 +1,8 @@
-// 새 첫 화면·전국 청약 결과(개편 시안, docs/claude/auleezip-rebuild.md) — 숫자는 모두 청약홈 자료(zip/apply_data.mjs)에서 계산한다. 손으로 적은 숫자는 없다.
-// node zip/home.mjs --preview home|results   preview/rebuild_20261224/<이름>.html (--date YYYY-MM-DD: 그날 기준)
-// node zip/home.mjs --shot home|results      미리보기를 390·768·1024·1400 폭으로 찍고 가로 넘침을 잰다(휴대폰 첫 화면은 <이름>_390_first.png)
-// node zip/home.mjs --check                  계산·날짜·주소 표시(#r-)·크기 점검
-// 올리는 명령은 없다(2026-12-24, 승인 전). 올리는 쪽이 부를 함수는 buildBodies(cx, base) — 아직 아무 데서도 부르지 않는다. publish.mjs·pages.mjs·07:00 실행에서 부르지 않는다.
+// 전국 청약 결과 페이지(/results/)와, 첫 화면(zip/front.mjs)·지역 페이지(zip/hub.mjs)가 함께 쓰는 계산 — 숫자는 모두 청약홈 자료(zip/apply_data.mjs)에서 계산한다. 손으로 적은 숫자는 없다.
+// node zip/home.mjs --preview results   preview/rebuild_20261224/results.html (--date YYYY-MM-DD: 그날 기준)
+// node zip/home.mjs --shot results      미리보기를 390·768·1024·1400 폭으로 찍고 가로 넘침을 잰다(휴대폰 첫 화면은 results_390_first.png)
+// node zip/home.mjs --check             계산·날짜·주소 표시(#r-)·크기 점검
+// 올리는 쪽(zip/front.mjs innerPage)은 buildResults(cx, 사이트 주소, 공개된 지역 페이지)를 부른다. CSS는 zip/inner.css, 틀은 zip/site.mjs INNER_TEMPLATE.
 //
 // 접수일을 어떻게 쓰나(receiptInfo):
 // - 본청약(preFirst: 새로 뽑는 수 < 전체 세대수, 특별공급 날짜 없음)은 자료의 첫 날이 사전청약 당첨자 접수일이다. 공고문에서 확인한 날(zip/hubs/*.json receipt, data/zip_deep/<번호>.json receipt)이
@@ -28,7 +28,6 @@ const median = (a) => { const s = [...a].sort((x, y) => x - y), m = s.length >> 
 const addDays = (d, k) => new Date(Date.parse(`${d}T00:00:00Z`) + k * 864e5).toISOString().slice(0, 10);
 const md = (d) => `${+d.slice(5, 7)}월 ${+d.slice(8, 10)}일`, dot = (d) => `${+d.slice(0, 4)}.${+d.slice(5, 7)}`, mdDot = (d) => `${+d.slice(5, 7)}.${+d.slice(8, 10)}`;
 const dow = (d) => '일월화수목금토'[new Date(`${d}T00:00:00Z`).getUTCDay()], price = (v) => won(Math.round(v)).replace('원', '');
-const sm = (t) => `<small>${t}</small>`, na = (t = '-') => `<span class="az-hub-na">${t}</span>`, rate = (r) => rateText(r).replace('대 1', '<span class="az-hub-u">대 1</span>');
 
 // 첫 화면에 두는 지역. 부천 주소에 인천 계양구 공고가, 수원 이름에 다른 시 공고가 걸리지 않게 시·도까지 본다
 export const REGIONS = [
@@ -87,10 +86,9 @@ export function openList(all, today, verified) {
 const ended = (x, today) => { const r = receiptOf(x); return !!r && r.end < today; };
 export const ratedOf = (all, today) => all.filter((x) => x.src === 'apt' && !x.rent && !x.presale && x.special === '일반' && x.first && ended(x, today));
 
-const table = (cap, cls, head, rows) => `<table class="az-t az-hub-t ${cls}">${cap ? `<caption>${cap}</caption>` : ''}<thead><tr>${head.map((h, i) => `<th scope="col"${i ? ' class="n"' : ''}>${h}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => (r.group ? `<tr class="az-hub-g"><th scope="colgroup" colspan="${head.length}">${r.group}</th></tr>` : `<tr${r.id ? ` id="${esc(r.id)}"` : ''}>${r.c.map((c, i) => `<td${i ? ' class="n"' : ''}>${c}</td>`).join('')}</tr>`)).join('')}</tbody></table>`;
 const link = (u, t) => (u ? `<a href="${esc(u)}">${t}</a>` : t);
 
-/* ---------- 첫 화면 ---------- */
+/* ---------- 첫 화면이 쓰는 계산 ---------- */
 // 「28일」, 묶음의 달과 다르면 「1월 4일」, 이어지면 「28~29일」
 const dayText = (a, b, month) => { const f = (d, m) => (d.slice(0, 7) === m ? `${+d.slice(8)}일` : md(d)); return a === b ? f(a, month) : a.slice(0, 7) === b.slice(0, 7) ? `${f(a, month).replace(/일$/, '')}~${+b.slice(8)}일` : `${f(a, month)}~${f(b, a.slice(0, 7))}`; };
 // latest: 84㎡가 있는 가장 늦은 공고일의 공고 전부(같은 날 여러 블록이 나온다 — 하나만 고르면 우연히 걸린 값이 된다)
@@ -99,59 +97,6 @@ export function regionStats(g, all, open, today) {
   const rated = ratedOf(mine, today).slice(0, 5);
   return { open: open.filter(({ x }) => inRegion(g, x)).length, latest: sale.filter((x) => x.p84 && x.date === sale.find((y) => y.p84).date), rated, under: rated.filter((x) => x.under).length };
 }
-// 「최근 84㎡ 최고가」 칸: 한 곳이면 값과 단지 이름, 여러 곳이면 가장 낮은 곳~가장 높은 곳과 공고 수
-export function latestCell(list, today, nm) {
-  if (!list.length) return na();
-  if (list.length === 1) return `${price(list[0].p84.price)}${sm(`${nm(list[0])} <span class="az-nw">${dot(list[0].date)}</span>`)}`;
-  const ps = list.map((x) => x.p84.price), lo = Math.min(...ps), hi = Math.max(...ps), d = list[0].date, nw = (t) => `<span class="az-nw">${t}</span>`;
-  return `${lo === hi ? price(lo) : `${nw(`${price(lo)}~`)}<br>${nw(price(hi))}`}${sm(`${nw(`${d.slice(0, 4) === today.slice(0, 4) ? '' : `${+d.slice(0, 4)}년 `}${md(d)}`)} ${nw(`공고 ${list.length}곳`)}`)}`;
-}
-export function renderHome(cx) {
-  const { all, today, verified, hubs, urls } = cx, open = openList(all, today, verified), from = addDays(today, -30), rec = ratedOf(all, today).filter((x) => receiptOf(x).end >= from), names = new Map([...shortNames(rec), ...shortNames(open.map((o) => o.x))]);
-  const nm = (x) => esc(names.get(x.no) || cut(x.name)), hubOf = (x) => REGIONS.find((g) => hubs.has(g.key) && inRegion(g, x)), hubUrl = (g) => (hubs.has(g.key) ? urls.hub(g.key) : null);
-  const groups = new Map();
-  for (const o of open) { const k = o.next || 'x'; groups.set(k, [...(groups.get(k) || []), o]); }
-  const row = ({ x, rc, rest, next }) => {
-    const h = hubOf(x), p = priceOf(x), month = (next || rc.end).slice(0, 7), r1 = x.phases.find((q) => q.k === 'p1'), done1 = x.first && x.src === 'apt' && r1 && (r1.end || r1.date) < today;
-    return { c: [
-      `${link(h ? hubUrl(h) : x.url, nm(x))}${sm(`${placeOf(x)} · ${esc(kindOf(x))} <span class="az-nw">${n(x.fresh)}세대</span>`)}`,
-      rest.map(([k, a, b]) => `<span class="az-hm-d">${k} <b>${dayText(a < today ? today : a, b, month)}</b></span>`).join('') + (done1 ? sm(`1순위 ${rateText(x.first.rate)}`) : ''),
-      p ? `${price(p.price)}${sm(`전용 ${p.m}㎡`)}` : na(),
-    ] };
-  };
-  const label = (k, list) => (k === 'x' ? '접수 시작일은 공고문에서 확인' : k === today ? `오늘 ${md(k)}(${dow(k)})${list.every((o) => o.rc.end === today) ? ' 접수 마감' : ' 접수'}` : `${md(k)}(${dow(k)})${list.every((o) => o.rc.start === k) ? '부터 접수' : ' 접수'}`);
-  const rows = [...groups].flatMap(([k, list]) => [{ group: `${label(k, list)} <span class="az-hm-n">${n(list.length)}건</span>` }, ...list.map(row)]);
-  const now = open.filter((o) => o.next === today).length, later = open.filter((o) => o.next && o.next > today), unsure = open.filter((o) => !o.next).length;
-  const last = open.filter((o) => o.rc.end === today).length;
-  const lead = open.length
-    ? [now ? `지금 접수 중인 공고는 ${n(now)}건${last ? (last === now ? '이고 모두 오늘 마감합니다' : `이고 그 가운데 ${n(last)}건이 오늘 마감합니다`) : '입니다'}.` : '오늘 접수 중인 공고는 없습니다.', later.length ? `${md(later[0].next)}부터 ${n(later.length)}건이 더 열립니다.` : '', unsure ? `접수 시작일을 확인하지 못한 공고가 ${n(unsure)}건 있습니다.` : ''].filter(Boolean).join(' ')
-    : '지금 접수 중이거나 접수를 앞둔 공고가 없습니다.';
-  const st = REGIONS.map((g) => ({ g, s: regionStats(g, all, open, today) }));
-  const chips = `<nav class="az-hm-go" aria-label="지역 고르기">${st.map(({ g, s }) => `<a href="${esc(hubUrl(g) || `#area-${g.key}`)}">${g.name}${s.open ? ` <span>${s.open}</span>` : ''}</a>`).join('')}</nav>`;
-  const regionRows = st.map(({ g, s }) => ({ id: `area-${g.key}`, c: [
-    `${link(hubUrl(g), g.name)}${sm(s.open ? `접수 중·예정 ${s.open}건` : '열린 공고 없음')}`,
-    latestCell(s.latest, today, nm),
-    s.rated.length ? `${s.rated.length}건 중 ${s.under}건 미달${sm(`${dot(s.rated.at(-1).date)} 이후 공고`)}` : na('자료 없음'),
-  ] }));
-  // 최근 30일에 접수가 끝난 분양 공고
-  const under = rec.filter((x) => x.under), left = rec.filter((x) => x.first.left);
-  const hot = [...rec].sort((a, b) => b.first.rate - a.first.rate).filter((x) => !x.under).slice(0, 6), cold = [...left].sort((a, b) => b.first.left - a.first.left).slice(0, 6);
-  const rrow = (x) => ({ c: [`${link(hubOf(x) ? hubUrl(hubOf(x)) : x.url, nm(x))}${sm(`${placeOf(x)}${x.p84 ? ` · <span class="az-nw">84㎡ ${price(x.p84.price)}</span>` : ''}`)}`, rate(x.first.rate), n(x.first.left)] });
-  const first = all.reduce((a, x) => (x.date < a ? x.date : a), '9999');
-  return `<div class="az az-page az-hub az-hm">
-<p class="az-hub-lead">${lead}</p>
-${chips}
-<section class="az-hm-open" aria-label="접수 중이거나 곧 여는 공고">${rows.length ? table('', 'az-hub-c3 az-hm-t', ['단지', '접수', '최고 분양가'], rows) : ''}
-<p class="az-src">청약홈에 올라온 아파트 분양과 무순위 공고입니다. 오피스텔, 임의공급, 임대는 들어 있지 않습니다. 세대수는 이번에 새로 뽑는 수이고, 분양가는 84㎡가 없으면 가장 많이 뽑는 면적의 값입니다. 단지 이름을 누르면 ${hubs.size ? '우리 지역 페이지나 ' : ''}청약홈 공고로 갑니다.${open.some((o) => o.rc.checked) ? ' 본청약은 자료의 첫 접수일이 사전청약 당첨자 몫이어서, 새로 신청하는 사람의 접수일을 공고문에서 확인해 적었습니다.' : ''}${open.some((o) => o.rc.merged) ? ' 특별공급 날짜가 자료에 따로 없는 공고는 전체 접수 기간만 적었습니다.' : ''}</p></section>
-<section class="az-hm-area"><h2>지역별로 보기</h2>${table('', 'az-hub-c3 az-hm-t', ['지역', '최근 84㎡ 최고가', '최근 1순위'], regionRows)}
-<p class="az-src">분양가는 그 지역에서 가장 늦게 나온 일반 분양 공고의 84㎡ 최고가입니다. 같은 날 여러 곳이 나왔으면 공고별 최고가 가운데 가장 낮은 값과 높은 값을 적었습니다. 미달은 1순위 신청이 일반공급 세대보다 적었다는 뜻입니다. 신혼희망타운, 지분적립형, 토지임대부, 조합원 취소분은 두 칸에서 뺐습니다.</p></section>
-<section class="az-hm-rec"><h2>최근 한 달 청약 결과</h2>${rec.length ? `<p>${md(from)} 이후 접수가 끝난 분양 공고 ${n(rec.length)}건 가운데 ${n(under.length)}건은 1순위 신청이 모집보다 적었습니다. 2순위까지 받고도 신청이 모자란 주택형이 있던 공고는 ${n(left.length)}건, 모자란 물량은 모두 ${n(leftSum(rec))}세대입니다.</p>
-${table('', 'az-hub-c3 az-hm-r', ['단지', '1순위', '남은 세대'], [...(hot.length ? [{ group: '1순위 경쟁률이 높았던 곳' }, ...hot.map(rrow)] : []), ...(cold.length ? [{ group: '2순위 뒤에도 많이 남은 곳' }, ...cold.map(rrow)] : [])])}` : '<p>최근 한 달 사이에 결과가 나온 공고가 없습니다.</p>'}
-<p class="az-hm-more"><a href="${esc(urls.results)}">${yearOf(today)}년 전국 청약 결과 보기</a></p></section>
-<section class="az-hm-about"><h2>이 사이트는</h2><p>우리의 집은 청약홈이 공개하는 분양 공고와 경쟁률, 당첨 가점을 모아 계산하고 정리합니다. ${dot(first).replace('.', '년 ')}월 공고부터 들어 있고, 이 화면은 ${md(cx.at)}에 받은 자료를 ${md(today)} 기준으로 계산했습니다. 청약이나 투자를 권하지 않으며, 신청 전에는 입주자모집공고 원문을 확인하시기 바랍니다.</p></section>
-</div>`;
-}
-
 /* ---------- 전국 청약 결과 ---------- */
 // 1월에는 그해 결과가 거의 없어 지난해를 그대로 보여 준다
 export const yearOf = (today) => +today.slice(0, 4) - (today.slice(5, 7) === '01' ? 1 : 0);
@@ -250,7 +195,7 @@ ${matrix}</section>
 <p class="src">공고마다 84㎡ 최고 분양가를 하나씩 뽑아 낸 중앙값입니다. 84㎡ 공고가 5건이 안 되는 지역은 뺐습니다.</p></section>
 ${extra.length ? `<section class="ex"><h2>무순위 등 따로 보는 공고</h2><ul>${extra.join('')}</ul>\n<p class="src">우리 글에서 다룬 공고 가운데 위 지역별 표에 들지 않는 곳입니다. 무순위는 순위 구분이 없어 전체 신청을 공급 세대로 나눴습니다.</p></section>` : ''}
 <section class="s-end"><h2>자료</h2><div><ul><li><a href="https://www.data.go.kr/data/15098547/openapi.do">공공데이터포털 청약홈 분양정보</a></li><li><a href="https://www.data.go.kr/data/15098905/openapi.do">공공데이터포털 청약홈 경쟁률·가점</a></li></ul>
-<p>${md(cx.at)}에 받은 자료로 ${today.replaceAll('-', '.')} 기준 계산했습니다. ${year}년 공고 가운데 표에서 뺀 것은 ${kinds ? `${kinds}, ` : ''}LH 접수처럼 청약홈에 경쟁률이 없는 공고 ${n(noRate)}건입니다. 무순위와 불법행위 재공급 ${n(rem.length)}건도 지역별 표에는 넣지 않았습니다.</p></div></section>
+<p>${nw(md(cx.at))}에 받은 자료로 ${today.replaceAll('-', '.')} 기준 계산했습니다. ${year}년 공고 가운데 표에서 뺀 것은 ${kinds ? `${kinds}, ` : ''}LH 접수처럼 청약홈에 경쟁률이 없는 공고 ${n(noRate)}건입니다. 무순위와 불법행위 재공급 ${n(rem.length)}건도 지역별 표에는 넣지 않았습니다.</p></div></section>
 </div>`;
 }
 
@@ -263,28 +208,28 @@ export async function verifiedDates(root = ROOT) {
   for (const f of files) Object.assign(out, JSON.parse(await readFile(join(hubDir, f), 'utf8')).receipt || {});
   return { verified: out, deeps, hubs: new Set(files.map((f) => f.slice(0, -5))) };
 }
-// urls: 미리보기는 옆 파일로. 사이트에 올릴 때 지역 페이지 주소를 정해 넘긴다
+// urls: 미리보기는 옆 파일로. 사이트에 올릴 때는 buildResults가 공개된 지역 페이지의 주소로 바꾼다
 const PREVIEW = { hub: (k) => `${k}.html`, results: 'results.html' };
 export async function context(today = kst(), urls = PREVIEW) {
   const [raw, v, res, posts, pics] = await Promise.all([load(), verifiedDates(), loadResults(), resultPosts([]), loadPictures()]);
   return { all: records(raw), today, ...v, urls, linked: linkedKeys(posts, res, v.deeps), pics, at: new Date(Date.parse(raw.at) + 9 * 36e5).toISOString().slice(0, 10) };
 }
+// 검색 제목·설명(워드프레스 제목·발췌문으로 나간다)
 const PAGES = {
-  home: { title: '지금 접수하는 청약 공고', eyebrow: (cx) => `${cx.today.replaceAll('-', '.')} 기준`, desc: '전국에서 접수 중이거나 곧 여는 아파트 청약 공고와 지역별 분양가, 최근 청약 결과를 청약홈 자료로 정리했습니다.', html: renderHome, body: 'home' },
-  results: { title: (cx) => `${yearOf(cx.today)}년 전국 청약 결과`, eyebrow: () => '청약 결과', desc: '아파트 분양 공고의 1순위 경쟁률, 남은 세대, 최저 당첨 가점, 84㎡ 분양가를 지역별로 모았습니다.', html: renderResults, body: '' },
+  results: { title: (cx) => `${yearOf(cx.today)}년 전국 청약 결과`, desc: '아파트 분양 공고의 1순위 경쟁률, 남은 세대, 최저 당첨 가점, 84㎡ 분양가를 지역별로 모았습니다.', html: renderResults },
 };
-const str = (v, cx) => (typeof v === 'function' ? v(cx) : v);
-const FONT = '<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;600&amp;family=Noto+Serif+KR:wght@700&amp;display=swap">';
-// 머리·바닥은 흉내만 낸다. body의 home은 워드프레스가 첫 화면에 붙이는 것(site.css .home 규칙이 걸린다)
-const shell = (p, cx, html, css) => `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(str(p.title, cx))}</title><meta name="description" content="${esc(p.desc)}">${FONT}<style>body{margin:0}
-${css}</style></head><body class="${p.body}"><header class="az-header"><div class="az-header-in"><a class="az-logo" href="home.html">우리의 집</a></div></header><main class="az-main"><div class="az-head"><p class="az-eyebrow">${esc(str(p.eyebrow, cx))}</p><h1 class="az-title">${esc(str(p.title, cx))}</h1></div><div class="az-content">
-${html}
-</div></main></body></html>`;
+// 안쪽 페이지 미리보기: 사이트가 쓸 템플릿(site.mjs INNER_TEMPLATE)에 본문을 끼우고 전역 스타일을 얹는다. 지역 페이지(hub.mjs)도 이것을 쓴다
+export async function innerShell(title, desc, html) {
+  const { INNER_TEMPLATE, PARTS } = await import('./site.mjs'), css = await readFile(join(ROOT, 'zip/site.css'), 'utf8'), put = { 'wp:post-content': `<div class="entry-content az-content">\n${html}\n</div>`, 'wp:template-part': `<footer>${PARTS.footer}</footer>` };
+  const body = INNER_TEMPLATE.replace(/<!-- (wp:[\w-]+) [^>]*\/-->/g, (m, k) => put[k] ?? m).replace(/<!-- \/?wp:[^>]*-->\n?/g, '');
+  return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(title)}</title><meta name="description" content="${esc(desc)}"><style>body{margin:0}
+${css}</style></head><body><div class="wp-site-blocks">${body}</div></body></html>`;
+}
 
 async function preview(name, today) {
   const cx = { ...await context(today), picAt: 'local' }, p = PAGES[name], html = p.html(cx), out = join(OUT, `${name}.html`);
   await mkdir(OUT, { recursive: true });
-  await writeFile(out, shell(p, cx, html, await readFile(join(ROOT, 'zip/site.css'), 'utf8')));
+  await writeFile(out, await innerShell(p.title(cx), p.desc, html));
   console.log(`${out} (본문 ${n(Buffer.byteLength(html))}바이트)`);
 }
 // 화면에 보이지 않는 고르기 단추를 누른다
@@ -301,7 +246,7 @@ async function shot(name) {
       await p.screenshot({ path: join(OUT, `${name}_${w}.png`), fullPage: true });
       // 결과 페이지는 공고를 모두 펼쳐 넘침을 잰다
       if (name === 'results') await press(p, 'rs-all');
-      const over = await p.evaluate(() => { return { page: document.documentElement.scrollWidth - innerWidth, wide: [...document.querySelectorAll(':is(.az-hub,.az-inn) *')].filter((e) => e.getClientRects().length && e.getBoundingClientRect().right > innerWidth + 0.5).map((e) => `${e.tagName}.${e.className} ${e.textContent.slice(0, 30)}`).slice(0, 5), clash: [...document.querySelectorAll(':is(.az-hub,.az-inn) :is(td,th)')].filter((e) => e.scrollWidth > e.clientWidth + 6).map((e) => e.textContent.slice(0, 40)).slice(0, 8) }; });
+      const over = await p.evaluate(() => { return { page: document.documentElement.scrollWidth - innerWidth, wide: [...document.querySelectorAll('.az-inn *')].filter((e) => e.getClientRects().length && e.getBoundingClientRect().right > innerWidth + 0.5).map((e) => `${e.tagName}.${e.className} ${e.textContent.slice(0, 30)}`).slice(0, 5), clash: [...document.querySelectorAll('.az-inn :is(td,th)')].filter((e) => e.scrollWidth > e.clientWidth + 6).map((e) => e.textContent.slice(0, 40)).slice(0, 8) }; });
       if (name === 'results') { await press(p, 'rs-all'); await press(p, 'rs-r-0'); await p.screenshot({ path: join(OUT, `${name}_${w}_open.png`), fullPage: true }); }
       const bad = over.page > 0 || over.wide.length || over.clash.length;
       console.log(join(OUT, `${name}_${w}.png`), bad ? `넘침 ${JSON.stringify(over)}` : '가로 넘침 없음');
@@ -325,28 +270,13 @@ export function lintHtml(html) {
   if (Buffer.byteLength(html) > LIMIT) bad.push(`본문 ${Buffer.byteLength(html)}바이트 — 한도 가까움`);
   return bad;
 }
-// 만들어진 두 페이지를 자료와 다시 대조한다. 하나라도 어긋나면 던진다(--check와 buildBodies가 같이 쓴다)
-function verifyPages(cx, { home, results }) {
-  const open = openList(cx.all, cx.today, cx.verified);
-  // 결과 페이지의 그림은 하나하나 출처와 설명이 있어야 한다. 그 뒤에 그림을 뺀 글을 검사한다
+// 만들어진 결과 페이지를 자료와 다시 대조한다. 하나라도 어긋나면 던진다(--check와 buildResults가 같이 쓴다)
+function verifyResults(cx, results) {
+  // 그림은 하나하나 출처와 설명이 있어야 한다. 그 뒤에 그림을 뺀 글을 검사한다
   const imgs = results.match(/<img [^>]*>/g) || [];
   assert.equal((results.match(/<figure><img [^>]*alt="[^"]+"[^>]*><figcaption>.*?<small>(?:조감도|투시도)[^<]* · [^<]+<\/small><\/figcaption>/g) || []).length, imgs.length, '출처가 없는 그림');
-  for (const [k, h] of [['home', home], ['results', results.replace(/<img [^>]*>/g, '')]]) { const bad = lintHtml(h); assert.deepEqual(bad, [], `${k}: ${bad.join(' / ')}`); }
-  // 열린 공고는 하나도 안 빠지고, 자료 날짜로는 열렸는데 화면에 없는 공고가 없다
-  const rawOpen = cx.all.filter((x) => !x.rent && !x.presale && receiptOf(x)?.end >= cx.today);
-  assert.equal(open.length, rawOpen.length);
-  for (const { x, rc, next } of open) { assert.ok(home.includes(esc(x.url)) || REGIONS.some((g) => cx.hubs.has(g.key) && inRegion(g, x)), `첫 화면에 없는 공고 ${x.no}`); assert.ok(!x.preFirst || !rc.sure || rc.checked, `확인 안 된 접수일 ${x.no}`); assert.ok(next == null || next >= cx.today); }
-  assert.deepEqual(open.map((o) => o.next || '9999'), open.map((o) => o.next || '9999').sort());
-  for (const g of REGIONS) {
-    // 지역 링크는 지역 자료가 있을 때만
-    assert.equal(home.includes(`href="${esc(cx.urls.hub(g.key))}"`), cx.hubs.has(g.key), `지역 링크 ${g.key}`);
-    // 「최근 84㎡ 최고가」: 가장 늦은 공고일의 공고를 모두 넣었나(여기서 다시 고른다)
-    const l = cx.all.filter((x) => inRegion(g, x) && x.src === 'apt' && !x.rent && !x.presale && x.special === '일반' && x.p84), day = l.map((x) => x.date).sort().at(-1), ps = l.filter((x) => x.date === day).map((x) => x.p84.price);
-    const cell = home.match(new RegExp(`<tr id="area-${g.key}">.*?</tr>`))?.[0].split('<td class="n">')[1] || '';
-    assert.ok(!ps.length || [Math.min(...ps), Math.max(...ps)].every((v) => cell.includes(price(v))), `최근 84㎡ 값 ${g.key}`);
-    assert.equal(cell.match(/공고 (\d+)곳/)?.[1] || '1', String(ps.length || 1), `최근 84㎡ 공고 수 ${g.key}`);
-  }
-  // 결과: 줄 수 = 고른 공고 수, 시·도 합 = 전체 합, 못 읽은 시·군·구 없음
+  const bad = lintHtml(results.replace(/<img [^>]*>/g, '')); assert.deepEqual(bad, [], bad.join(' / '));
+  // 줄 수 = 고른 공고 수, 시·도 합 = 전체 합, 못 읽은 시·군·구 없음
   const Y = yearOf(cx.today), list = ratedOf(cx.all, cx.today).filter((x) => x.date.startsWith(String(Y))), parts = results.slice(results.indexOf('<div class="yl y0">'), results.indexOf('<section class="yx">')).split('<div class="yl y1">');
   const said = results.match(/표에는 [^<]*?넣었습니다\./)[0], from = said.includes('7월 이후') ? `${Y - 1}-07` : `${Y - 1}-01`;
   assert.equal(parts.length > 1, said.includes(`${Y - 1}년`), '표에 넣은 해와 설명이 다름');
@@ -372,20 +302,18 @@ function verifyPages(cx, { home, results }) {
   const want = cx.linked.map((k) => k.key);
   assert.ok(want.length >= 30, '글이 가리키는 자리를 못 읽음');
   assert.deepEqual(want.filter((k) => !results.includes(` id="r-${k}"`)), [], '없어진 자리');
-  return { open, list };
+  return list;
 }
-// 올릴 본문 두 벌. 파일도 시계도 읽지 않는다 — cx는 await context(), base는 사이트 주소('https://auleezip.com').
-// 청약홈 자료가 cx.today보다 하루라도 오래됐거나 verifyPages의 대조가 하나라도 어긋나면 던진다(본문을 돌려주지 않는다).
-// hubPath: 지역 키 → base 아래 경로. 지역 페이지 주소가 정해지면 넘긴다(기본은 키 그대로)
-export function buildBodies(cx, base, { hubPath = (key) => `${key}/` } = {}) {
-  if (!/^https:\/\/[\w.-]+(?:\/[\w./%-]*)?$/.test(base || '')) throw new Error(`사이트 주소가 아님: ${base}`);
-  if (!(cx.at >= cx.today)) throw new Error(`청약홈 자료가 ${cx.at}에 받은 것(오늘 ${cx.today}) — node zip/apply_data.mjs --refresh`);
-  const root = `${base.replace(/\/+$/, '')}/`, live = { ...cx, picAt: 'url', urls: { hub: (k) => root + hubPath(k), results: `${root}results/` } }, home = renderHome(live), results = renderResults(live);
-  verifyPages(live, { home, results });
-  for (const [k, h] of [['home', home], ['results', results]]) for (const [, u] of h.matchAll(/href="([^"]*)"/g)) if (!/^(#|https:\/\/)/.test(u)) throw new Error(`${k}: 사이트 주소가 아닌 링크 ${u}`);
-  for (const [, u] of results.matchAll(/<img src="([^"]*)"/g)) if (!u.startsWith('https://')) throw new Error(`results: 사이트에 없는 그림 ${u}`);
-  const out = (p, html) => ({ title: str(p.title, cx), description: p.desc, html: `<!-- wp:html -->\n${html}\n<!-- /wp:html -->` });
-  return { home: out(PAGES.home, home), results: out(PAGES.results, results) };
+// 올릴 본문. 파일도 시계도 읽지 않는다 — cx는 await context(), hubs는 공개된 지역 페이지 { 키: 주소 }(없으면 지역 링크도 없다).
+// 청약홈 자료가 이틀 넘게 묵었거나 verifyResults의 대조가 하나라도 어긋나면 던진다(본문을 돌려주지 않는다)
+export function buildResults(cx, base, hubs = {}) {
+  if (!((Date.parse(cx.today) - Date.parse(cx.at)) / 864e5 <= 2)) throw new Error(`청약홈 자료가 ${cx.at}에 받은 것(오늘 ${cx.today}) — node zip/apply_data.mjs --refresh`);
+  const live = { ...cx, picAt: 'url', hubs: new Set(Object.keys(hubs)), urls: { hub: (k) => hubs[k] } }, html = renderResults(live), list = verifyResults(live, html), ok = Object.values(hubs).map(esc);
+  for (const [, u] of html.matchAll(/href="([^"]*)"/g)) if (!/^(#|https:\/\/)/.test(u) || (u.startsWith(base) && !ok.includes(u))) throw new Error(`공개된 주소가 아닌 링크 ${u}`);
+  // 결과가 있는 지역은 지역 페이지로 가는 링크가 있어야 한다
+  for (const g of REGIONS) if (hubs[g.key] && list.some((x) => inRegion(g, x)) && !html.includes(`href="${esc(hubs[g.key])}"`)) throw new Error(`지역 페이지 링크가 없음 ${g.key}`);
+  for (const [, u] of html.matchAll(/<img src="([^"]*)"/g)) if (!u.startsWith('https://')) throw new Error(`사이트에 없는 그림 ${u}`);
+  return { title: PAGES.results.title(cx), description: PAGES.results.desc, html };
 }
 async function selfCheck(today) {
   // 접수일: 만든 공고로
@@ -396,34 +324,34 @@ async function selfCheck(today) {
   assert.deepEqual(receiptInfo(pre, { 1: { start: '2027-01-04' } }).rows, [['접수', '2027-01-04', '2027-01-05']]);
   assert.deepEqual([receiptInfo(full).rows, receiptInfo(full).merged], [[['접수', '2026-12-21', '2027-01-05']], true]); // 특별공급이 있는데 날짜가 없으면 「1순위」라 부르지 않는다
   assert.deepEqual([openList([pre], T, {})[0].next, openList([pre], T, { 1: { start: '2027-01-04' } })[0].next, openList([full], T, {})[0].next, openList([full], '2027-01-06', {}).length], [null, '2027-01-04', T, 0]);
-  const fake = (l) => renderHome({ all: l, today: T, verified: {}, hubs: new Set(), urls: PREVIEW, at: T, linked: [] });
-  assert.ok(fake([pre]).includes('접수 시작일은 공고문에서 확인') && !fake([pre]).includes('12월 21일') && fake([]).includes('앞둔 공고가 없습니다'));
   assert.deepEqual([priceOf(pre), districtOf(pre)], [{ m: 59, units: 30, price: 40000 }, '화성시']); // 84㎡가 없으면 물량이 많은 면적(가장 비싼 면적이 아니라)
   assert.equal(districtOf({ address: '광주연구개발특구 첨단3지구 A6블록(전남광주통합특별시 북구 월출동)' }), '북구');
   assert.deepEqual(['세종스마트시티 엘 수자인(행정중심복합도시 5-1생활권 L8블록, 꽃나루마을 26단지)', '왕숙 한신더휴 센텀(남양주 왕숙 A-17BL) 공공분양주택', '천안 아이파크 시티 2단지(2회차)'].map(cut), ['세종스마트시티 엘 수자인 L8블록', '왕숙 한신더휴 센텀 A-17블록', '천안 아이파크 시티 2단지 (2회차)']);
   assert.deepEqual([dayText('2026-12-28', '2026-12-29', '2026-12'), dayText('2027-01-04', '2027-01-05', '2026-12'), dayText('2026-12-31', '2027-01-04', '2026-12'), yearOf('2027-01-20'), yearOf('2027-02-01')], ['28~29일', '1월 4~5일', '31일~1월 4일', 2026, 2027]);
   assert.equal(leftSum([{ no: 'a', first: { left: 5 } }, { no: 'b', repeatOf: 'a', first: { left: 3 } }, { no: 'c', repeatOf: 'z', first: { left: 1 } }]), 4);
-  // 최근 84㎡: 같은 날 여러 곳이면 범위와 수, 한 곳이면 이름
-  const L = (no, date, p) => ({ no, name: `단지${no}`, date, p84: { price: p } }), nm = (x) => x.name, txt = (h) => h.replace(/<br>/g, '').replace(/<small>/g, ' / ').replace(/<[^>]+>/g, '');
-  assert.deepEqual([[L(1, '2026-11-27', 65670), L(2, '2026-11-27', 68060)], [L(1, '2025-11-27', 65670), L(2, '2025-11-27', 65670)], [L(1, '2026-10-29', 59930)], []].map((l) => txt(latestCell(l, T, nm))), ['6억 5,670만~6억 8,060만 / 11월 27일 공고 2곳', '6억 5,670만 / 2025년 11월 27일 공고 2곳', '5억 9,930만 / 단지1 2026.10', '-']);
-  // 진짜 자료
-  const cx = await context(today), home = renderHome(cx), results = renderResults(cx);
-  const { open, list } = verifyPages(cx, { home, results }), want = cx.linked.map((k) => k.key);
+  // 진짜 자료. 열린 공고는 하나도 안 빠지고, 확인 안 된 접수일을 말하지 않고, 날짜 순서다
+  const cx = await context(today), open = openList(cx.all, cx.today, cx.verified);
+  assert.equal(open.length, cx.all.filter((x) => !x.rent && !x.presale && receiptOf(x)?.end >= cx.today).length);
+  for (const { x, rc, next } of open) { assert.ok(!x.preFirst || !rc.sure || rc.checked, `확인 안 된 접수일 ${x.no}`); assert.ok(next == null || next >= cx.today); }
+  assert.deepEqual(open.map((o) => o.next || '9999'), open.map((o) => o.next || '9999').sort());
+  // 지역의 가장 최근 84㎡: 가장 늦은 공고일의 공고를 모두 넣었나(여기서 다시 고른다)
+  for (const g of REGIONS) { const l = cx.all.filter((x) => inRegion(g, x) && x.src === 'apt' && !x.rent && !x.presale && x.special === '일반' && x.p84), day = l.map((x) => x.date).sort().at(-1); assert.deepEqual(regionStats(g, cx.all, open, cx.today).latest.map((x) => x.no).sort(), l.filter((x) => x.date === day).map((x) => x.no).sort(), `최근 84㎡ ${g.key}`); }
+  const results = renderResults(cx), list = verifyResults(cx, results), want = cx.linked.map((k) => k.key);
   assert.ok((Date.parse(cx.today) - Date.parse(cx.at)) / 864e5 <= 2, `청약홈 자료가 ${cx.at}에 받은 것 — node zip/apply_data.mjs --refresh`);
   for (const g of REGIONS) assert.equal(cx.hubs.has(g.key), existsSync(join(ROOT, `zip/hubs/${g.key}.json`)));
   const { resultsPage } = await import('./pages.mjs'), was = [...resultsPage(await loadResults(), await resultPosts([])).matchAll(/id="(r-[^"]+)"/g)].map((m) => m[1]);
   assert.deepEqual([...was, ...want.map((k) => `r-${k}`)].filter((id) => !results.includes(` id="${id}"`)), [], '없어진 자리');
-  // 올릴 본문: 자료가 그날 것이면 나오고, 하루라도 묵었거나 내용이 어긋나면 던진다
-  const same = { ...cx, today: cx.at }, B = 'https://example.com', out = buildBodies(same, `${B}/`, { hubPath: (k) => `area/${k}/` });
-  assert.ok(out.home.html.startsWith('<!-- wp:html -->') && out.home.html.includes(`href="${B}/results/"`) && !/\.html"|<!doctype|<style/i.test(out.home.html + out.results.html));
-  assert.ok([...cx.hubs].every((k) => !REGIONS.some((g) => g.key === k) || out.home.html.includes(`href="${B}/area/${k}/"`)));
-  assert.throws(() => buildBodies({ ...cx, today: addDays(cx.at, 1) }, B), /--refresh/);
-  assert.throws(() => buildBodies({ ...same, at: undefined }, B), /--refresh/);
-  assert.throws(() => buildBodies(same, 'results.html'), /사이트 주소가 아님/);
-  assert.throws(() => buildBodies({ ...same, linked: [] }, B), /자리를 못 읽음/);
+  // 올릴 본문: 이틀까지 묵은 자료로는 나오고, 더 묵었거나 내용이 어긋나면 던진다. 공개된 지역 페이지만 링크가 생긴다
+  const same = { ...cx, today: cx.at }, B = 'https://example.com', url = `${B}/%ec%8b%9c%ed%9d%a5/`, out = buildResults(same, B), hub = buildResults(same, B, { siheung: url });
+  assert.ok(!/\.html"|<!doctype|<style/i.test(out.html) && !out.html.includes(B) && hub.html.includes(`<a href="${url}">시흥시</a>`));
+  assert.ok(/^20\d\d년 전국 청약 결과$/.test(out.title) && out.description.includes('1순위 경쟁률'));
+  assert.throws(() => buildResults({ ...cx, today: addDays(cx.at, 3) }, B), /--refresh/);
+  assert.throws(() => buildResults({ ...same, at: undefined }, B), /--refresh/);
+  assert.throws(() => buildResults(same, B, { siheung: 'siheung.html' }), /공개된 주소가 아닌/);
+  assert.throws(() => buildResults({ ...same, linked: [] }, B), /자리를 못 읽음/);
   const broken = ratedOf(same.all, same.today).find((x) => x.date.startsWith(String(yearOf(same.today))));
-  assert.throws(() => buildBodies({ ...same, all: same.all.map((x) => (x === broken ? { ...x, name: '가나 <script>', first: { ...x.first, left: NaN } } : x)) }, B));
-  console.log(`home 점검 통과: 열린 공고 ${open.length}건(확인한 접수일 ${open.filter((o) => o.rc.checked).length}, 시작일 모름 ${open.filter((o) => !o.rc.sure).length}, 기간만 ${open.filter((o) => o.rc.merged).length}) · 결과 ${list.length}건 · #r- 자리 ${new Set([...was, ...want.map((k) => `r-${k}`)]).size}곳(옛 페이지 ${was.length}) · 본문 ${n(Buffer.byteLength(home))} / ${n(Buffer.byteLength(results))}바이트`);
+  assert.throws(() => buildResults({ ...same, all: same.all.map((x) => (x === broken ? { ...x, name: '가나 <script>', first: { ...x.first, left: NaN } } : x)) }, B));
+  console.log(`home 점검 통과: 열린 공고 ${open.length}건(확인한 접수일 ${open.filter((o) => o.rc.checked).length}, 시작일 모름 ${open.filter((o) => !o.rc.sure).length}, 기간만 ${open.filter((o) => o.rc.merged).length}) · 결과 ${list.length}건 · #r- 자리 ${new Set([...was, ...want.map((k) => `r-${k}`)]).size}곳(옛 페이지 ${was.length}) · 본문 ${n(Buffer.byteLength(results))}바이트`);
 }
 
 // 첫 화면 시안(preview/home_20261224/a·b)이 같은 계산·표기를 쓰게 내보낸다. 동작은 바꾸지 않는다
@@ -431,8 +359,8 @@ export { n, sum, addDays, md, dot, mdDot, dow, price, inRegion, placeOf, kindOf,
 
 if (process.argv[1]?.endsWith('home.mjs')) {
   const a = process.argv.slice(2), val = (k) => (a.includes(k) ? a[a.indexOf(k) + 1] : undefined), today = val('--date');
-  for (const k of ['--preview', '--shot']) if (a.includes(k) && !PAGES[val(k)]) { console.log(`${k} home|results`); process.exit(1); }
-  if (!a.some((x) => ['--preview', '--shot', '--check'].includes(x))) console.log('node zip/home.mjs --preview home|results | --shot home|results | --check');
+  for (const k of ['--preview', '--shot']) if (a.includes(k) && !PAGES[val(k)]) { console.log(`${k} results`); process.exit(1); }
+  if (!a.some((x) => ['--preview', '--shot', '--check'].includes(x))) console.log('node zip/home.mjs --preview results | --shot results | --check');
   if (a.includes('--check')) await selfCheck(today);
   if (a.includes('--preview')) await preview(val('--preview'), today);
   if (a.includes('--shot')) await shot(val('--shot'));

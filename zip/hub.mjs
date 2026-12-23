@@ -3,9 +3,10 @@
 // node zip/hub.mjs <key> --lint      글의 숫자·주장·링크·금지 표현 검사(--date YYYY-MM-DD: 그날 기준)
 // node zip/hub.mjs <key> --shot      미리보기를 390·768·1024·1400 폭으로 찍고 가로 넘침을 잰다
 // node zip/hub.mjs <key> --check     렌더·검사 코드 자체 점검
-// 올리는 명령은 없다(2026-12-24, 승인 전). publish.mjs·pages.mjs·07:00 실행에서 부르지 않는다.
+// 올리는 쪽(zip/front.mjs innerPage)은 open()으로 만들고 lint()가 비어 있을 때만 쓴다. CSS는 zip/inner.css, 틀은 zip/site.mjs INNER_TEMPLATE. 매일 다시 만드는 지역은 front.mjs HUBS_LIVE.
 //
 // 글 자료(JSON):
+//   slug           워드프레스 주소(한글 — 영문만 있는 페이지 주소는 티스토리 달력이 버린다). title·description은 검색 제목·설명
 //   match·not      이 지역 공고인지 보는 정규식(주소). 이름만 같은 다른 지역(금천구 시흥동)을 not으로 뺀다
 //   alias          이름이 바뀐 재공고 { 뒤 공고: 처음 공고 }
 //   receipt        자료의 접수일이 사전청약 당첨자 몫일 때 공고문에서 확인한 { start, end, rows: [[이름, 날짜]] , cite: [글 키, 그대로 옮긴 글] }
@@ -14,6 +15,8 @@
 //     nums   [[보이는 글자, 식]]  식은 청약홈 기록에서 계산: r(번호)·G.묶음·sum·p(번호, ㎡)·T(번호, ㎡)·won·ym·md·resale(번호)·OPEN·RATED
 //     claims [식]                 숫자가 없는 주장(「모두」·「가장」)을 참/거짓으로 확인. 새 공고가 나와 사실이 바뀌면 여기서 걸린다
 //     cite   [[보이는 글자, 글 키, 그대로 옮긴 글]]  검증을 마친 우리 글(data/zip_deep)에만 있는 사실
+//     until  날짜가 지나면 틀리는 글에 단다(그날까지 보인다). 문단은 { p: 글, until, after?: 그 뒤에 대신 넣을 글, nums·claims·cite?: 보일 동안만 쓰는 근거 },
+//            절은 { h, body, …, until, after?: 대신 넣을 절 }. after가 없으면 빠진다. 렌더와 lint는 그날 맞는 쪽만 본다(atDate)
 import { readFile, writeFile, mkdir, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { esc } from '../posts/weekly.mjs';
@@ -21,7 +24,7 @@ import { BANNED } from '../posts/check.mjs';
 import { won } from './timeline.mjs';
 import { deepUrl, PATH_RE } from './deep.mjs';
 import { load, records, receiptOf, stateOf, is84 } from './apply_data.mjs';
-import { cut, kindOf, price, priceOf, receiptInfo } from './home.mjs'; // home.mjs도 이 파일을 읽는다(돌고 도는 import) — 함수 안에서만 쓰고 맨 바깥에서 부르지 않는다
+import { cut, kindOf, price, priceOf, receiptInfo, innerShell } from './home.mjs'; // home.mjs도 이 파일을 읽는다(돌고 도는 import) — 함수 안에서만 쓰고 맨 바깥에서 부르지 않는다
 import { ROOT } from '../tistory/common.mjs';
 
 const OUT = join(ROOT, 'preview/rebuild_20261224');
@@ -51,6 +54,23 @@ async function trades(cfg) {
   return { rows: out, at: at.sort() };
 }
 
+// 그날 보일 글만 남긴 자료(until·after, 꼴은 맨 위 설명). 보이는 문단이 들고 있던 근거는 그 절의 근거로 합친다
+export function atDate(raw, today) {
+  const gone = (x) => { if (x.until && !/^\d{4}-\d\d-\d\d$/.test(x.until)) throw new Error(`until은 YYYY-MM-DD: ${x.until}`); return !!x.until && today > x.until; };
+  const part = (s, k) => {
+    const out = { ...s };
+    out[k] = s[k].flatMap((x) => {
+      if (!x.until) return [x];
+      if (gone(x)) return x.after ? [x.after] : [];
+      const { p, until, after, nums, claims, cite, ...rest } = x;
+      for (const [e, v] of Object.entries({ nums, claims, cite })) if (v) out[e] = [...(out[e] || []), ...v];
+      return [p ?? rest];
+    });
+    return out;
+  };
+  return { ...raw, lead: part(raw.lead, 'p'), sections: raw.sections.flatMap((s) => (!gone(s) ? [s] : s.after ? [s.after] : [])).map((s) => part(s, 'body')) };
+}
+
 // 지역 자료 한 벌: 공고 고르기 → 재공고 표시 → 묶음 → 식에서 쓸 이름들
 export function contextOf(d, all, trade, today) {
   const re = new RegExp(d.match), not = d.not && new RegExp(d.not), list = all.filter((x) => re.test(x.address) && !(not && not.test(x.address)) && !x.rent).map((x) => (d.alias?.[x.no] ? { ...x, repeatOf: d.alias[x.no] } : x));
@@ -76,8 +96,8 @@ export function sameShown(shown, v) {
 
 const LINK = /\[\[l:([^\[\]|]+)\|([\w-]+)\]\]/g, HL = /\[\[([yrg]):([^\[\]]+)\]\]/g;
 const plain = (t) => t.replace(LINK, '$1').replace(HL, '$2');
-// 줄 끝에서 갈라지면 읽기 나쁜 것(4억 / 7,048만원, 0.13대 / 1, A- / 10블록, 59 / ㎡)은 한 덩어리로 묶는다
-const nowrap = (h) => h.split(/(<[^>]+>)/).map((x) => (x.startsWith('<') ? x : x.replace(/\d+억 [\d,]+만원?~?|[\d,.]+대 1|[A-Z]-\d+(?:블록)?|[\d.]+㎡당?/g, (m) => `<span class="az-nw">${m}</span>`))).join('');
+// 줄 끝에서 갈라지면 읽기 나쁜 것(4억 / 7,048만원, 1월 / 4일, 0.13대 / 1, A- / 10블록, 59 / ㎡)은 한 덩어리로 묶는다
+const nowrap = (h) => h.split(/(<[^>]+>)/).map((x) => (x.startsWith('<') ? x : x.replace(/\d+억 [\d,]+만원?~?|\d+월 \d+일|[\d,.]+대 1|[A-Z]-\d+(?:블록)?|[\d.]+㎡당?/g, (m) => `<span class="az-nw">${m}</span>`))).join('');
 const inline = (t, d) => nowrap(esc(t).replace(LINK, (_, s, k) => `<a href="${esc(d.live[k])}">${s}</a>`).replace(HL, (_, c, s) => `<mark class="az-hl ${c}">${s}</mark>`));
 
 // 표: 머리 [이름, …], 줄은 칸 배열 또는 { group }(묶음 이름 줄). 첫 칸만 글자, 나머지는 숫자 칸. 휴대폰에서도 접지 않는다(3~4칸, 덧붙는 말은 small로 아래 줄)
@@ -125,7 +145,7 @@ const BLOCKS = {
     const c = cx.d.receipt?.[x.no], w = x.phases.find((q) => q.k === 'win'), tys = [...new Set(x.types.map((t) => Math.floor(t.area)))].map((a) => { const ps = x.types.filter((t) => Math.floor(t.area) === a); return [a, Math.max(...ps.map((t) => t.price)), sum(ps, (t) => t.general), sum(ps, (t) => t.special)]; });
     const dates = c?.rows?.map(([k, v]) => [k, v, v]) || receiptInfo(x).rows, dow = (v) => `${'일월화수목금토'[new Date(`${v}T00:00:00Z`).getUTCDay()]}요일`;
     return `<div class="on"><div class="dt">${dates.map(([k, a, b]) => `<p><span>${k}</span><b>${nw(md(a))}${a === b ? '' : nw(`~${a.slice(0, 7) === b.slice(0, 7) ? `${+b.slice(8)}일` : md(b)}`)}</b><span>${a === b ? dow(a) : `${dow(a)}~${dow(b)}`}</span></p>`).join('')}</div><div class="in"><h3>${nameOf(cx, x)}</h3><dl>${[['새로 모집하는 세대', `${n(x.fresh)}세대${sm(`특별공급 ${n(sum(x.types, (t) => t.special))} · 일반공급 ${n(sum(x.types, (t) => t.general))}`)}`], ['최고 분양가', tys.map(([a, pr]) => nw(`${sm(`${a}㎡`)} ${won(pr)}`)).join('<br>')], ...(w ? [['당첨 발표', day(w.date)]] : []), ['입주 예정', ym(x.move)]].map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl><p class="to"><a href="${esc(x.url)}">청약홈 공고 상세</a>${c?.where ? `<span>접수는 ${esc(c.where)}</span>` : ''}</p></div></div>`;
-  }).join('') : '<p class="none">지금 접수 중이거나 접수를 앞둔 분양 공고가 없습니다.</p>'),
+  }).join('') : '<p class="none">지금 접수 중이거나 곧 접수가 시작되는 분양 공고가 없습니다.</p>'),
   // 지구 하나를 공고별로: 분양가와 1순위
   area: (cx, b) => grid(b.caption, ['블록·단지', '최고 분양가', '1순위 경쟁률'], b.rows.flatMap(([title, g]) => [{ group: title }, ...cx.G[g].map((x) => {
     const top = x.p84 ? [84, x.p84.price] : x.types.reduce((a, t) => (t.price > a[1] ? [Math.floor(t.area), t.price] : a), [0, 0]);
@@ -197,7 +217,7 @@ export function render(cx) {
   };
   const secs = d.sections.map((s) => ({ k: s.body.find((x) => x.block)?.block, h: section(s) })), at = secs.findIndex((s) => ['price', 'result', 'resale'].includes(s.k)), pictures = wall(cx, esc(region), lead?.no);
   secs.splice(at < 0 ? secs.length : at, 0, { h: pictures });
-  return `<div class="az-inn az-rg">
+  return `<div class="az-inn az-rg az-hub">
 ${top}
 <div class="lead">${d.lead.p.map(para).join('')}</div>
 ${secs.map((s) => s.h).filter(Boolean).join('\n')}
@@ -248,7 +268,8 @@ export function lint(cx, html, posts) {
   for (const x of cx.RATED) if (!shownNos.has(x.no)) issues.push(`결과 표에 없는 공고: ${x.no} ${x.name}`);
   // 지구 묶음: 이름·주소에 그 지구가 있는데 묶음에 없는 분양 공고
   for (const [re, gs] of d.cover || []) { const inG = new Set(gs.flatMap((g) => d.groups[g])); for (const x of cx.list) if (x.src === 'apt' && new RegExp(re).test(`${x.name} ${x.address}`) && !inG.has(x.no)) issues.push(`지구 표에 없는 공고: ${x.no} ${x.name}`); }
-  if ((Date.parse(cx.today) - Date.parse(cx.at)) / 864e5 > 2) issues.push(`청약홈 자료가 ${cx.at}에 받은 것 — node zip/apply_data.mjs --refresh`);
+  // 자료가 묵었는지는 --date가 아니라 진짜 오늘로 본다
+  if ((Date.parse(kst()) - Date.parse(cx.at)) / 864e5 > 2) issues.push(`청약홈 자료가 ${cx.at}에 받은 것 — node zip/apply_data.mjs --refresh`);
   if (/<script|<iframe|<form|\son\w+=|javascript:/i.test(html)) issues.push('본문에 스크립트·이벤트 속성이 있음(방화벽이 막음)');
   for (const m of html.matchAll(/<img [^>]*>/g)) if (!/ alt="[^"]+"/.test(m[0])) issues.push(`설명이 없는 그림 ${m[0].slice(0, 80)}`);
   if ((html.match(/<img /g) || []).length !== (html.match(/<figcaption>[^<]*(?:조감도|투시도)[^<]* · |<p class="c">(?:조감도|투시도)[^<]* · /g) || []).length) issues.push('출처가 없는 그림이 있음');
@@ -261,23 +282,16 @@ export function lint(cx, html, posts) {
 
 // picAt: 'url'이면 사이트에 올라간 그림만, 'local'이면 미리보기 폴더에서 보는 그림
 export async function open(key, today = kst(), picAt = 'url') {
-  const d = JSON.parse(await readFile(join(ROOT, `zip/hubs/${key}.json`), 'utf8')), raw = await load(), cx = { ...contextOf(d, records(raw), await trades(d.resale), today), pics: await loadPictures(), picAt, at: new Date(Date.parse(raw.at) + 9 * 36e5).toISOString().slice(0, 10) };
+  const d = atDate(JSON.parse(await readFile(join(ROOT, `zip/hubs/${key}.json`), 'utf8')), today), raw = await load(), cx = { ...contextOf(d, records(raw), await trades(d.resale), today), pics: await loadPictures(), picAt, at: new Date(Date.parse(raw.at) + 9 * 36e5).toISOString().slice(0, 10) };
   const keys = new Set([...Object.keys(d.live), ...Object.values(d.receipt || {}).map((c) => c.cite[0]), ...[d.lead, ...d.sections].flatMap((s) => (s.cite || []).map((c) => c[1]))]), posts = {};
   for (const k of keys) posts[k] = await readFile(join(ROOT, `data/zip_deep/${k}.json`), 'utf8').catch(() => '');
   return { d, cx, posts, html: render(cx) };
 }
 
-const FONT = '<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;600&amp;family=Noto+Serif+KR:wght@700&amp;display=swap">';
-// 미리보기 틀: 실제 사이트의 머리(메뉴)는 간단히만 흉내 낸다. 본문은 사이트에 올릴 것과 같은 HTML
-const shell = (d, html, css) => `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(d.title)}</title><meta name="description" content="${esc(d.description)}">${FONT}<style>body{margin:0}
-${css}</style></head><body><header class="az-header"><div class="az-header-in"><a class="az-logo" href="https://auleezip.com/">우리의 집</a></div></header><main class="az-main"><div class="az-head"><p class="az-eyebrow">${esc(d.eyebrow)}</p><h1 class="az-title">${esc(d.title)}</h1></div><div class="az-content">
-${html}
-</div></main></body></html>`;
-
 async function preview(key, today) {
   const { d, html } = await open(key, today, 'local'), out = join(OUT, `${key}.html`);
   await mkdir(OUT, { recursive: true });
-  await writeFile(out, shell(d, html, await readFile(join(ROOT, 'zip/site.css'), 'utf8')));
+  await writeFile(out, await innerShell(d.title, d.description, html));
   console.log(`${out} (본문 ${n(Buffer.byteLength(html))}바이트)`);
 }
 async function shot(key) {
@@ -309,9 +323,15 @@ async function selfCheck(key) {
   assert.ok(lint(o.cx, `${o.html}<p onclick="x()">`, o.posts).some((x) => x.includes('이벤트')));
   assert.equal([ym('2030-04'), ym('203004'), ym('2026-12-24')].join(), '2030년 4월,2030년 4월,2026년 12월');
   assert.ok(lint(o.cx, `${o.html}<p>24월 24일</p>`, o.posts).some((x) => x.includes('없는 날짜')));
-  // 접수가 끝난 날로 옮기면 「지금 넣을 수 있는 공고」 주장이 걸려야 한다
-  const later = await open(key, '2027-02-01');
-  assert.ok(lint(later.cx, later.html, later.posts).some((x) => x.includes('이제 사실이 아닌 주장')) && later.html.includes('공고가 없습니다'));
+  // until: 그날까지는 그대로, 다음 날부터 after(없으면 빠짐). 근거도 함께 들어오고 빠진다
+  const X = { lead: { p: [{ p: '가', until: '2026-12-31', nums: [['1', '1']], after: '나' }, '다'], nums: [['2', '2']] }, sections: [{ h: '절', until: '2026-12-31', body: ['a'] }, { h: '둘', until: '2026-12-31', body: ['b'], after: { h: '셋', body: ['c'] } }, { h: '넷', body: ['d', { src: 'e', until: '2026-12-30' }] }] };
+  const see = (t) => { const r = atDate(X, t); return [r.lead.p.join(), r.lead.nums.length, r.sections.map((s) => s.h).join(), r.sections.at(-1).body.length]; };
+  assert.deepEqual(['2026-12-30', '2026-12-31', '2027-01-01'].map(see), [['가,다', 2, '절,둘,넷', 2], ['가,다', 2, '절,둘,넷', 1], ['나,다', 1, '셋,넷', 1]]);
+  assert.throws(() => atDate({ lead: { p: [] }, sections: [{ until: '1월 5일', body: [] }] }, '2026-12-24'), /YYYY-MM-DD/);
+  // 접수가 끝난 뒤에도 글을 그대로 두면 「지금 넣을 수 있는 공고」 주장이 걸려야 한다. until대로 바뀐 글은 통과한다
+  const later = await open(key, '2027-01-06'), stale = { ...later.cx, d: o.d };
+  assert.ok(lint(stale, render(stale), o.posts).some((x) => x.includes('이제 사실이 아닌 주장')) && render(stale).includes('공고가 없습니다'));
+  if (key === 'siheung') assert.deepEqual([/1월 4일/.test(o.html), /1월 [45]일/.test(later.html), later.d.sections.length - o.d.sections.length, lint(later.cx, later.html, later.posts)], [true, false, -1, []]);
   // 머리 숫자와 칸: 자료에서 다시 세어 같은가. 사이트 본문에는 올라간 그림만, 그림마다 출처
   const s = nowOf(o.cx), cells = yearBlocks(o.cx), rated = o.cx.RATED.filter((x) => receiptOf(x).end < o.cx.today);
   assert.deepEqual([(cells.match(/<i[ >]/g) || []).length, (cells.match(/<i class="u"/g) || []).length], [rated.length, rated.filter((x) => x.under).length]);

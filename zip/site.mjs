@@ -8,7 +8,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ROOT } from '../tistory/common.mjs';
 import { wp } from './wp.mjs';
-import { FRONT_LIVE } from './front.mjs'; // 새 첫 화면 스위치(2026-12-24). 꺼져 있으면 아래 FRONT_TEMPLATE·frontHeader는 올라가지 않는다
+import { FRONT_LIVE, RESULTS_NATIONWIDE, HUBS_LIVE, FRONT_TPL, INNER_TPL } from './front.mjs'; // 새 화면 스위치(2026-12-24). 꺼져 있으면 아래 FRONT_TEMPLATE·INNER_TEMPLATE·frontHeader는 올라가지 않는다
 
 const THEME = 'twentytwentyfive', SITE = 'https://auleezip.com';
 // url은 구조화 데이터의 sameAs로 나간다(호스팅 기본 주소 juholee97.mycafe24.com이 나가던 것) — 같은 사람이 쓰는 티스토리로
@@ -107,7 +107,7 @@ const archive = `${part('header')}
 <!-- /wp:group -->
 ${part('footer')}`;
 
-/* ---------- 새 첫 화면(FRONT_LIVE일 때만) ---------- */
+/* ---------- 새 화면 틀(스위치가 켜졌을 때만. 처음 올리기와 되돌리기는 zip/live.mjs) ---------- */
 // 첫 화면 템플릿: 머리·바닥 파트를 쓰지 않는다(본문 zip/front.mjs가 자기 머리와 바닥을 갖고 있다). CSS는 이 템플릿 안 <style>이라 다른 페이지는 받지 않는다.
 // <style>이 남는 근거: 2026-10-30~11-10 첫 화면 본문이 글 안 <style>을 달고 같은 길(REST + 애플리케이션 비밀번호)로 올라갔고(커밋 eb3d186 — 올린 뒤 원문 대조 통과), 지금 머리 파트의 <link>도 그대로 남아 있다(권한이 없는 계정이면 둘 다 지워진다)
 const FRONT_CSS = join(ROOT, 'zip/front.css');
@@ -135,7 +135,21 @@ ${FONT}<style>
 <div class="az-bar">${LOGO}<nav aria-label="주 메뉴">${FRONT_NAV.map(([label, url]) => `<a href="${encodeURI(url)}">${label}</a>`).join('')}</nav></div>
 <!-- /wp:html -->`;
 
-export const TEMPLATES = { single, page, archive, ...(FRONT_LIVE && FRONT_TEMPLATE ? { 'front-page': FRONT_TEMPLATE } : {}) }, PARTS = { header: FRONT_LIVE ? frontHeader : header, footer };
+// 전국 결과·지역 페이지 템플릿: 새 머리를 파트 대신 안에 넣는다(머리 파트를 바꾸는 때와 관계없이 늘 같은 화면). 제목 블록은 없다(본문에 h1이 있다). CSS는 이 템플릿을 쓰는 페이지만 받는다
+const INNER_CSS = join(ROOT, 'zip/inner.css');
+export const INNER_TEMPLATE = existsSync(INNER_CSS) ? `<!-- wp:group {"tagName":"header","layout":{"type":"default"}} -->
+<header class="wp-block-group">${frontHeader}</header>
+<!-- /wp:group -->
+<!-- wp:html -->
+<style>${readFileSync(INNER_CSS, 'utf8').replace(/\r/g, '').trim()}</style>
+<!-- /wp:html -->
+<!-- wp:group {"tagName":"main","className":"az-main","layout":{"type":"default"}} -->
+<main class="wp-block-group az-main"><!-- wp:post-content {"className":"az-content","layout":{"type":"default"}} /--></main>
+<!-- /wp:group -->
+${part('footer')}` : null;
+export const TITLES = { [FRONT_TPL]: '첫 화면', [INNER_TPL]: '안쪽 페이지' }; // 테마에 없어 처음엔 새로 만드는 템플릿
+
+export const TEMPLATES = { single, page, archive, ...(FRONT_LIVE && FRONT_TEMPLATE ? { [FRONT_TPL]: FRONT_TEMPLATE } : {}), ...((RESULTS_NATIONWIDE || HUBS_LIVE.length) && INNER_TEMPLATE ? { [INNER_TPL]: INNER_TEMPLATE } : {}) }, PARTS = { header: FRONT_LIVE ? frontHeader : header, footer };
 
 export async function purge() {
   const env = await readFile(join(ROOT, '.env'), 'utf8');
@@ -165,8 +179,8 @@ async function apply(go) {
   // 3) 템플릿·파트
   for (const [kind, map] of [['templates', TEMPLATES], ['template-parts', PARTS]]) {
     for (const [slug, content] of Object.entries(map)) {
-      const cur = await wp(`${kind}/${THEME}//${slug}?context=edit`).catch((e) => { if (slug === 'front-page' && /HTTP 404/.test(e.message)) return null; throw e; }); // front-page는 테마에 없어 처음엔 새로 만든다
-      if (cur?.content?.raw?.trim() !== content.trim()) todo.push([`${kind === 'templates' ? '템플릿' : '파트'} ${slug}${!cur ? '(새로 만듦)' : cur.source === 'theme' ? '(테마 기본 → 사용자 수정)' : ''}`, () => (cur ? wp(`${kind}/${THEME}//${slug}`, { method: 'POST', body: { content } }) : wp(kind, { method: 'POST', body: { slug, title: '첫 화면', content } })), async () => (await wp(`${kind}/${THEME}//${slug}?context=edit`)).content.raw.trim() === content.trim()]);
+      const cur = await wp(`${kind}/${THEME}//${slug}?context=edit`).catch((e) => { if (TITLES[slug] && /HTTP 404/.test(e.message)) return null; throw e; });
+      if (cur?.content?.raw?.trim() !== content.trim()) todo.push([`${kind === 'templates' ? '템플릿' : '파트'} ${slug}${!cur ? '(새로 만듦)' : cur.source === 'theme' ? '(테마 기본 → 사용자 수정)' : ''}`, () => (cur ? wp(`${kind}/${THEME}//${slug}`, { method: 'POST', body: { content } }) : wp(kind, { method: 'POST', body: { slug, title: TITLES[slug], content } })), async () => (await wp(`${kind}/${THEME}//${slug}?context=edit`)).content.raw.trim() === content.trim()]);
     }
   }
   if (!todo.length) console.log('바꿀 것 없음');

@@ -6,21 +6,26 @@
 // node zip/front.mjs --media              쓸 그림이 워드프레스에 있는지 읽기만 하고, 새로 올릴 그림을 적는다
 // node zip/front.mjs --draft              임시 페이지(rebuild-test-home)와 그 템플릿을 만들거나 고치고 그림을 올린 뒤 다시 불러와 대조한다. 공개된 페이지면 멈춘다
 //
-// 켜는 순서: 여기 FRONT_LIVE를 true로 → node zip/site.mjs --go(front-page 템플릿·안쪽 머리) → 바로 이어서 node zip/publish.mjs --go --pages(본문).
-// 끄기: false로 되돌리고 두 명령을 같은 순서로. front-page 템플릿은 워드프레스 사이트 편집기에서 지워야 예전 page 템플릿으로 돌아간다.
+// 켜기·끄기: 아래 스위치 셋과 zip/live.mjs(--plan·--go·--back). 켠 뒤에는 매일 실행(publish.mjs)이 frontPage()로 첫 화면을, updateInner()로 전국 결과·지역 페이지를 다시 만든다.
 //
 // 이슈 글(zip/front/notes.json) 꼴: { "notes": [ { "when": "12월 22일 발표", "title": "글 제목", "summary": "한 줄 소개", "date": "2026-12-22", "until": "2027-02-28", "url": "https://auleezip.com/…/" } ] }
 //   date가 늦은 글부터 세 건, until(보여 줄 마지막 날)이 지나면 빠진다. 공개된 글만 적는다. "sample": true는 예시 — --samples 미리보기가 아니면 나가지 않는다.
 //
 // 이 파일은 node 기본 모듈만 바로 부른다. publish.mjs·site.mjs가 스위치를 읽으려고 부르므로, 계산 모듈(home·hub …)이 고쳐지는 중이어도 매일 실행이 멈추면 안 된다.
 import assert from 'node:assert/strict';
-import { readFile, writeFile, mkdir, stat } from 'node:fs/promises';
+import { readFile, readdir, writeFile, mkdir, stat } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-export const FRONT_LIVE = false; // 새 첫 화면·안쪽 머리 스위치. 켜는 순서는 위
-export const RESULTS_NATIONWIDE = false; // /results/가 전국 결과 페이지로 바뀌면 true — 그 전엔 「올해 청약 결과 모두 보기」가 사실이 아니다
+// 공개 스위치. 셋을 함께 켜고 node zip/live.mjs --go로 올린다(순서와 되돌리기는 그 파일 머리)
+export const FRONT_LIVE = false; // 새 첫 화면·안쪽 머리
+export const RESULTS_NATIONWIDE = false; // /results/ = 전국 결과 페이지. 그 전엔 「올해 청약 결과 모두 보기」가 사실이 아니다
+export const HUBS_LIVE = []; // 공개한 지역 페이지의 키(zip/hubs/<키>.json). 매일 실행이 다시 만드는 것도 이 목록뿐
+// 새 화면이 쓰는 워드프레스 사용자 템플릿 이름. 페이지의 template 값으로 고른다 — 본문·제목·틀이 한 번의 저장으로 같이 바뀌고 같이 돌아온다
+export const FRONT_TPL = 'az-front', INNER_TPL = 'az-inner';
+// 첫 화면의 워드프레스 주소·제목(지금과 같음)과 검색 설명. 설명은 발췌문으로 보낸다(Rank Math가 발췌문을 meta description으로 쓴다)
+export const FRONT_PAGE = { slug: 'open-notices', title: '아파트 청약 공고 분석과 경쟁률', description: '지금 접수 중이거나 곧 접수가 시작되는 전국 아파트 청약 공고와 지역별 분양가, 최근 청약 결과를 청약홈 자료로 정리했습니다.' };
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url)), SITE = 'https://auleezip.com', PHOTOS = join(ROOT, 'data/zip_front_photos'), SIZES = join(PHOTOS, 'sizes'), MEDIA = join(ROOT, 'data/zip_front_media.json'), OUT = join(ROOT, 'preview/front');
 const DRAFT = 'rebuild-test-home', kst = () => new Date(Date.now() + 9 * 36e5).toISOString().slice(0, 10), json = async (f, d) => JSON.parse(await readFile(f, 'utf8').catch((e) => { if (e.code === 'ENOENT' && d) return d; throw e; }));
@@ -445,16 +450,34 @@ export async function buildFront({ today = kst(), urls = LINKS, media = {}, note
 }
 export const block = (html) => `<!-- wp:html -->\n${html}\n<!-- /wp:html -->`;
 const texts = async () => ({ ask: await json(join(ROOT, 'zip/front/ask.json')), notes: (await json(join(ROOT, 'zip/front/notes.json'))).notes });
-// 지금 공개된 글·페이지 주소(읽기만). 임시글로 가는 링크를 막는 데 쓴다
-async function published() {
-  const out = new Set(), hubs = {};
-  for (const kind of ['posts', 'pages']) for (let page = 1; ; page++) { const l = await wp(`${kind}?status=publish&per_page=100&page=${page}&_fields=link,slug`); for (const x of l) { out.add(norm(x.link)); if (kind === 'pages' && REGIONS.some((g) => g.key === x.slug)) hubs[x.slug] = x.link; } if (l.length < 100) break; }
+// 지역 페이지의 워드프레스 주소(zip/hubs/<키>.json의 slug): { 키: '시흥-청약' }
+export const hubSlugs = async () => { const dir = join(ROOT, 'zip/hubs'), out = {}; for (const f of (await readdir(dir)).filter((f) => f.endsWith('.json'))) { const { slug } = await json(join(dir, f)); if (slug) out[f.slice(0, -5)] = slug; } return out; };
+export const urlOf = (slug) => `${SITE}/${encodeURIComponent(slug).toLowerCase()}/`; // 워드프레스는 한글 주소를 소문자 퍼센트로 돌려준다
+// 지금 공개된 글·페이지 주소(읽기만). 임시글로 가는 링크를 막는 데 쓴다. soon: 이번에 함께 공개할 지역 페이지의 키(zip/live.mjs)
+export async function published(soon = []) {
+  await deps();
+  const out = new Set(), hubs = {}, slugs = await hubSlugs(), key = (s) => Object.keys(slugs).find((k) => slugs[k] === norm(s));
+  for (const kind of ['posts', 'pages']) for (let page = 1; ; page++) { const l = await wp(`${kind}?status=publish&per_page=100&page=${page}&_fields=link,slug`); for (const x of l) { out.add(norm(x.link)); if (kind === 'pages' && key(x.slug)) hubs[key(x.slug)] = x.link; } if (l.length < 100) break; }
+  for (const k of soon) { assert.ok(slugs[k], `zip/hubs/${k}.json에 slug가 없음`); hubs[k] ||= urlOf(slugs[k]); out.add(norm(hubs[k])); }
   return { published: out, hubs };
 }
-// 그림을 고르고(올리고) 본문을 만든다. 만든 뒤 쓰는 그림이 고른 그림을 벗어나지 않는지 본다
-async function produce(today, { upload, extra = {} }) {
+// 청약홈 자료 새로 받기(5분까지). 하루 한 번 — 오늘 받은 것이면 다시 받지 않고, 첫 화면·전국 결과·지역 페이지가 같이 쓴다. 이틀 넘게 묵은 자료면 던진다
+let fresh;
+export const refreshOnce = (today = kst()) => (fresh ||= (async () => {
   await deps();
-  const cat = await catalogue(), t = await texts(), urls = { ...LINKS, ...await published() }, plan = await buildFront({ today, urls, media: await planMedia(cat), ...t, ...extra });
+  let { at } = await context(today);
+  if (at < kst()) {
+    const { spawnSync } = await import('node:child_process'), r = spawnSync(process.execPath, [join(ROOT, 'zip/apply_data.mjs'), '--refresh'], { cwd: ROOT, encoding: 'utf8', timeout: 300e3, windowsHide: true });
+    ({ at } = await context(today));
+    if (r.status !== 0) console.log(`청약홈 자료를 다 받지 못해 ${at}에 받아 둔 자료로 만듦: ${`${r.stdout || ''}\n${r.error?.message || ''}`.split('\n').filter((l) => /받지 못함|≠|ETIMEDOUT/.test(l)).join(' / ') || '까닭 모름'}`);
+  }
+  assert.ok((Date.parse(today) - Date.parse(at)) / 864e5 <= 2, `청약홈 자료가 ${at}에 받은 것(이틀 넘음)`);
+  return at;
+})());
+// 그림을 고르고(올리고) 본문을 만든다. 만든 뒤 쓰는 그림이 고른 그림을 벗어나지 않는지 본다. site = published() 결과
+export async function produce(today, { upload, extra = {}, site }) {
+  await deps();
+  const cat = await catalogue(), t = await texts(), urls = { ...LINKS, ...(site || await published()) }, plan = await buildFront({ today, urls, media: await planMedia(cat), ...t, ...extra });
   const m = await mediaFor(plan.needs, { upload }), out = await buildFront({ today, urls, media: m.media, ...t, ...extra });
   assert.ok(out.needs.every(({ no }) => m.media[no]));
   return { ...out, m };
@@ -462,16 +485,45 @@ async function produce(today, { upload, extra = {} }) {
 // 매일 실행(publish.mjs)이 부른다: 청약홈 자료를 다시 받고(5분까지) 본문을 만든다. 어떤 까닭으로든 못 만들면 한 줄을 남기고 null — 지금 공개된 화면을 그대로 둔다
 export async function frontPage(today = kst()) {
   try {
-    await deps();
-    const { spawnSync } = await import('node:child_process'), r = spawnSync(process.execPath, [join(ROOT, 'zip/apply_data.mjs'), '--refresh'], { cwd: ROOT, encoding: 'utf8', timeout: 300e3, windowsHide: true }), at = (await context(today)).at;
-    if (r.status !== 0) console.log(`청약홈 자료를 다 받지 못해 ${at}에 받아 둔 자료로 만듦: ${`${r.stdout || ''}\n${r.error?.message || ''}`.split('\n').filter((l) => /받지 못함|≠|ETIMEDOUT/.test(l)).join(' / ') || '까닭 모름'}`);
-    assert.ok((Date.parse(today) - Date.parse(at)) / 864e5 <= 2, `청약홈 자료가 ${at}에 받은 것(이틀 넘음)`);
-    const { FRONT_TEMPLATE } = await import('./site.mjs'), tpl = await wp('templates/twentytwentyfive//front-page?context=edit').catch(() => null);
-    assert.ok(tpl?.content?.raw?.trim() === FRONT_TEMPLATE?.trim(), 'front-page 템플릿이 없거나 지금 스타일과 다름 — node zip/site.mjs --go');
+    await onTemplate(FRONT_PAGE.slug, FRONT_TPL);
+    await refreshOnce(today);
     const o = await produce(today, { upload: true });
     console.log(`새 첫 화면 ${Math.round(o.facts.bytes / 1024)}KB · 접수 ${o.facts.open}건 · 그림 ${o.needs.length}장(새로 올림 ${o.m.uploaded.length}, 못 쓴 것 ${o.m.missing.length}) · 자료 ${o.facts.at}`);
     return block(o.html);
   } catch (e) { console.log(`새 첫 화면을 만들지 못해 지금 공개된 화면을 그대로 둠: ${String(e.message).split('\n')[0]}`); return null; }
+}
+// 공개된 페이지가 새 템플릿을 쓰고 그 템플릿이 지금 코드와 같은가. 아니면 던진다 — 스위치만 켜고 아직 안 올렸거나 되돌린 뒤에 새 본문이 옛 틀에 들어가지 않게
+async function onTemplate(slug, tpl) {
+  await deps();
+  const site = await import('./site.mjs'), want = tpl === FRONT_TPL ? site.FRONT_TEMPLATE : site.INNER_TEMPLATE, [page] = await wp(`pages?slug=${encodeURIComponent(slug)}&status=publish&context=edit`);
+  assert.ok(page?.template === tpl, `${page ? '아직 새 틀을 쓰지 않는 페이지' : '공개된 페이지가 없음'}(${slug}) — node zip/live.mjs --go`);
+  assert.ok((await wp(`templates/twentytwentyfive//${tpl}?context=edit`)).content.raw.trim() === want?.trim(), `${tpl} 템플릿이 지금 스타일과 다름 — node zip/site.mjs --go`);
+  return page;
+}
+// 안쪽 페이지 한 벌. which = 'results' 또는 지역 키. site = published() 결과. 자료·글과 어긋나면 던진다
+export async function innerPage(which, today, site) {
+  await deps();
+  let o;
+  if (which === 'results') { const { buildResults } = await import('./home.mjs'), hubs = Object.fromEntries(Object.entries(site.hubs).filter(([k]) => REGIONS.some((g) => g.key === k))); o = { slug: 'results', ...buildResults(await context(today), SITE, hubs) }; }
+  else {
+    const hub = await import('./hub.mjs'), { d, cx, posts, html } = await hub.open(which, today), bad = hub.lint(cx, html, posts);
+    assert.ok(!bad.length, `${bad.slice(0, 3).join(' / ')}${bad.length > 3 ? ` 외 ${bad.length - 3}건` : ''}`);
+    o = { slug: d.slug, title: d.title, description: d.description, html };
+  }
+  for (const [, u] of o.html.matchAll(/href="([^"]*)"/g)) assert.ok(!u.startsWith(SITE) || u === `${SITE}/` || site.published.has(norm(u)), `공개된 글이 아닌 링크 ${u}`);
+  return { ...o, html: block(o.html) };
+}
+// 매일 실행이 부른다: 이미 새 틀로 공개된 안쪽 페이지를 다시 만들어 올린다. 못 만들면 한 줄을 남기고 지금 공개된 것을 그대로 둔다(던지지 않는다)
+export async function updateInner(which, today = kst()) {
+  try {
+    await deps();
+    const page = await onTemplate(which === 'results' ? 'results' : (await hubSlugs())[which], INNER_TPL);
+    await refreshOnce(today);
+    const o = await innerPage(which, today, await published()), body = { title: o.title, content: o.html, excerpt: o.description }, same = (p) => Object.keys(body).every((k) => p[k].raw === body[k]);
+    if (which === 'results') { const ids = [...page.content.raw.matchAll(/ id="(r-[^"]+)"/g)].map((m) => m[1]).filter((id) => !o.html.includes(` id="${id}"`)); assert.ok(!ids.length, `없어지는 자리 ${ids.join(', ')}`); }
+    if (!same(page)) await wp(`pages/${page.id}`, { method: 'POST', body });
+    console.log(`${same(page) || same(await wp(`pages/${page.id}?context=edit`)) ? '✓' : '✗ 다시 불러온 값이 다름'} 페이지 ${o.slug} ${Math.round(Buffer.byteLength(o.html) / 1024)}KB ${page.link}`);
+  } catch (e) { console.log(`${which === 'results' ? '전국 결과' : `지역(${which})`} 페이지를 다시 만들지 못해 지금 공개된 것을 그대로 둠: ${String(e.message).split('\n')[0]}`); }
 }
 
 /* ---------- 미리보기 ---------- */
@@ -480,7 +532,7 @@ const CASES = {
   none: (cx) => ({ ...cx, all: cx.all.filter((x) => !(receiptOf(x)?.end >= cx.today) || x.rent || x.presale) }),
   bare: (cx) => cx,
 };
-// 워드프레스가 front-page 템플릿을 그린 꼴. live = 받아 둔 첫 화면이면 그 머리·테마 스타일·body를 그대로 쓰고 가운데만 바꾼다(스크립트는 뺀다)
+// 워드프레스가 첫 화면 템플릿을 그린 꼴. live = 받아 둔 첫 화면이면 그 머리·테마 스타일·body를 그대로 쓰고 가운데만 바꾼다(스크립트는 뺀다)
 async function wrap(html, css, live) {
   const { FONT } = await import('./site.mjs'), inner = `<div class="wp-site-blocks">
 ${FONT}<style>${css}</style>
@@ -645,7 +697,7 @@ async function selfCheck() {
   assert.equal((await run(T, { open: many }, { notes: bad })).facts.notes, 0); assert.equal((await run(T, { open: many }, { notes: bad, samples: true })).facts.notes, 1);
   const note = await run(T, { open: many }, { notes: [...bad, N({ title: '진짜 글' })] }); assert.equal(note.facts.notes, 1); has(note, '요즘 청약 소식', '진짜 글'); not(note, '지난 글');
   // 지역 페이지: 공개된 것만 단지 이름이 그리로 간다
-  const hub = await run(T, { open: many }, { urls: { hubs: { siheung: `${SITE}/siheung/` } } }); has(hub, '시흥 청약 페이지', '지역 페이지, 청약홈'); assert.ok(!day.html.includes(`${SITE}/siheung/`));
+  const hub = await run(T, { open: many }, { urls: { hubs: { siheung: urlOf('시흥-청약') } } }); has(hub, '시흥 청약 페이지', '지역 페이지, 청약홈'); assert.ok(!day.html.includes('시흥 청약 페이지'));
   // 어긋나면 던진다: 임시글 링크, 공개되지 않은 주소, 금지한 말, 밖에서 받는 그림, 그림 칸 수
   const post = (link, status) => { const q = madeUp(T, { open: many }); q.data.deeps = { [q.data.all.at(-1).no]: { link, status } }; return { today: T, ...q }; };
   assert.ok(!(await buildFront(post(`${SITE}/x/`, 'draft'))).html.includes(`${SITE}/x/`)); assert.ok((await buildFront(post(`${SITE}/x/`, 'publish'))).html.includes(`${SITE}/x/`));

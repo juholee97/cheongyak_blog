@@ -19,7 +19,7 @@ export { RESULTS_PAGE_LIVE };
 import { loadViews } from './views.mjs';
 import { loadLog, saveLog, applyLog } from './revlog.mjs';
 import { purge } from './site.mjs';
-import { FRONT_LIVE, frontPage } from './front.mjs'; // 새 첫 화면(2026-12-24). 꺼져 있으면 예전 openPage 그대로
+import { FRONT_LIVE, RESULTS_NATIONWIDE, HUBS_LIVE, frontPage, updateInner } from './front.mjs'; // 새 첫 화면·전국 결과·지역 페이지(2026-12-24). 꺼져 있으면 예전 openPage·resultsPage 그대로
 import { loadStages, stageOf, stamped, stampLive, isEnded, deepFirst, unstampHeld } from './stage.mjs';
 import { noOf } from './deep_targets.mjs';
 
@@ -202,7 +202,9 @@ ${html}
     // 2026-11-17 주인 결정: 결과로 글을 다시 저장하지 않는다(deep.mjs RESULT_REPUBLISH_HOLD) — 결과 자료만 받아 「청약 결과 모음」 페이지에 모은다
     try { await (await import('./deep.mjs')).updateResults(); } catch (e) { console.log('청약 결과 갱신 실패', e.message); }
     // 「청약 결과 모음」: 위에서 받은 그날 결과까지 넣으려고 고정 페이지 목록(위 pages)과 따로 결과를 받은 뒤에 올린다. RESULTS_PAGE_LIVE(미리보기 승인 뒤)가 켜져 있을 때만
-    for (const [slug, title, html] of RESULTS_PAGE_LIVE ? [['results', '청약 결과 모음', resultsPage(await loadResults(), await resultPosts(sched))]] : []) { const o = await upsertPage({ slug, title, html }); console.log(`${o.ok ? '✓' : '✗'} 페이지 ${slug} ${o.link}`); }
+    // 새 전국 결과(RESULTS_NATIONWIDE)와 공개한 지역 페이지(HUBS_LIVE)는 zip/live.mjs로 올린 뒤에만 여기서 다시 만든다. 하나가 실패하면 그 페이지만 그대로 두고 계속한다
+    for (const k of [...(RESULTS_NATIONWIDE ? ['results'] : []), ...HUBS_LIVE]) await updateInner(k, today);
+    for (const [slug, title, html] of RESULTS_PAGE_LIVE && !RESULTS_NATIONWIDE ? [['results', '청약 결과 모음', resultsPage(await loadResults(), await resultPosts(sched))]] : []) { const o = await upsertPage({ slug, title, html }); console.log(`${o.ok ? '✓' : '✗'} 페이지 ${slug} ${o.link}`); }
     console.log('캐시 비우기', (await purge()) ? '✓' : '✗'); // 이 사이트는 글을 고쳐도 캐시를 자동으로 안 비운다
   }
 }
