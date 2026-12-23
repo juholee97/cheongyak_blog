@@ -89,15 +89,15 @@ const BLOCKS = {
   open: (cx) => `<p class="az-src">${ym(cx.today)} ${+cx.today.slice(8)}일 기준</p>` + (cx.OPEN.length ? cx.OPEN.map((x) => {
     const c = cx.d.receipt?.[x.no], w = x.phases.find((q) => q.k === 'win'), tys = [...new Set(x.types.map((t) => t.area))].map((a) => { const ps = x.types.filter((t) => t.area === a); return [a, Math.max(...ps.map((t) => t.price)), sum(ps, (t) => t.general), sum(ps, (t) => t.special)]; });
     const dates = c?.rows || [['접수', cx.receipt(x).start === cx.receipt(x).end ? cx.receipt(x).start : `${cx.receipt(x).start}~${cx.receipt(x).end}`]];
-    return `<div class="az-hub-open"><h3>${nameOf(cx, x)}</h3><dl>${[...dates.map(([k, v]) => [k, day(v)]), ...(w ? [['당첨 발표', day(w.date)]] : []), ['새로 뽑는 물량', `${n(x.fresh)}세대${sm(`특별공급 ${n(sum(x.types, (t) => t.special))} · 일반공급 ${n(sum(x.types, (t) => t.general))}`)}`], ['최고 분양가', tys.map(([a, pr]) => `<span class="az-nw">${Math.floor(a)}㎡ ${won(pr)}</span>`).join('<br>')], ['입주 예정', ym(x.move)]].map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl><p class="az-src"><a href="${esc(x.url)}">청약홈 공고 상세</a>${c?.where ? ` · 접수는 ${esc(c.where)}` : ''}</p></div>`;
+    return `<div class="az-hub-open"><h3>${nameOf(cx, x)}</h3><dl>${[...dates.map(([k, v]) => [k, day(v)]), ...(w ? [['당첨 발표', day(w.date)]] : []), ['새로 모집하는 세대', `${n(x.fresh)}세대${sm(`특별공급 ${n(sum(x.types, (t) => t.special))} · 일반공급 ${n(sum(x.types, (t) => t.general))}`)}`], ['최고 분양가', tys.map(([a, pr]) => `<span class="az-nw">${Math.floor(a)}㎡ ${won(pr)}</span>`).join('<br>')], ['입주 예정', ym(x.move)]].map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl><p class="az-src"><a href="${esc(x.url)}">청약홈 공고 상세</a>${c?.where ? ` · 접수는 ${esc(c.where)}` : ''}</p></div>`;
   }).join('') : '<p class="az-hub-none">지금 접수 중이거나 접수를 앞둔 분양 공고가 없습니다.</p>'),
   // 지구 하나를 공고별로: 분양가와 1순위
   area: (cx, b) => grid(b.caption, ['블록·단지', '최고 분양가', '1순위 경쟁률'], b.rows.flatMap(([title, g]) => [{ group: title }, ...cx.G[g].map((x) => {
     const top = x.p84 ? [84, x.p84.price] : x.types.reduce((a, t) => (t.price > a[1] ? [Math.floor(t.area), t.price] : a), [0, 0]);
-    return [`${nameOf(cx, x)}${sm(`${dot(x.date)} · ${x.fresh < x.units ? `새로 ${n(x.fresh)}세대` : `${n(x.fresh)}세대`}`)}`, `${won(top[1]).replace('원', '')}${sm(`전용 ${top[0]}㎡`)}`, x.first ? `${rateText(x.first.rate)}${sm(`${n(x.first.req)}건 / ${n(x.first.sup)}세대`)}` : `<span class="az-hub-na">자료 없음</span>`];
+    return [`${nameOf(cx, x)}${sm(`${dot(x.date)} · ${x.fresh < x.units ? `신규 ${n(x.fresh)}세대` : `${n(x.fresh)}세대`}`)}`, `${won(top[1]).replace('원', '')}${sm(`전용 ${top[0]}㎡`)}`, x.first ? `${rateText(x.first.rate)}${sm(`${n(x.first.req)}건 / ${n(x.first.sup)}세대`)}` : `<span class="az-hub-na">자료 없음</span>`];
   })])),
   // 신혼희망타운처럼 경쟁률이 없는 묶음: 새로 뽑는 세대와 한 면적의 분양가
-  units: (cx, b) => grid(b.caption, ['블록·공고', '뽑는 세대', `${b.m2}㎡ 최고가`], b.rows.flatMap(([title, g]) => [{ group: title }, ...cx.G[g].map((x) => [`${nameOf(cx, x)}${sm(dot(x.date))}`, `${n(x.fresh)}세대`, won(cx.p(x.no, b.m2)).replace('원', '')])])),
+  units: (cx, b) => grid(b.caption, ['블록·공고', '모집 세대', `${b.m2}㎡ 최고 분양가`], b.rows.flatMap(([title, g]) => [{ group: title }, ...cx.G[g].map((x) => [`${nameOf(cx, x)}${sm(dot(x.date))}`, `${n(x.fresh)}세대`, won(cx.p(x.no, b.m2)).replace('원', '')])])),
   // 1순위 접수·남은 세대·가점
   result: (cx, b) => grid(b.caption, ['단지 · 84㎡ 분양가', '1순위', '남은 세대', '최저 가점'], b.rows.flatMap(([title, g]) => [{ group: title }, ...cx.G[g].map((x) => [`${nameOf(cx, x)}${sm(`${dot(x.date)}${x.p84 ? ` · <span class="az-nw">${won(x.p84.price).replace('원', '')}</span>` : ''}`)}`, rateText(x.first.rate).replace('대 1', '<span class="az-hub-u">대 1</span>'), x.first.left ? n(x.first.left) : '0', x.score ? `${x.score.low}점` : '<span class="az-hub-na">-</span>'])])),
   resale: (cx, b) => grid(b.caption, ['단지', '최근 거래 중앙값', '분양가와 차이'], cx.d.resale.rows.map((x) => { const s = cx.resale(x.no), q = cx.r(x.no); return [`${nameOf(cx, q)}${sm(`${dot(q.date)} 분양 ${won(q.p84.price).replace('원', '')}`)}`, `${won(s.mid).replace('원', '')}${sm(`${x.kind === 'silv' ? '분양권' : '매매'} ${s.n}건`)}`, `<span class="${s.diff < 0 ? 'az-hub-dn' : ''}">${s.diff < 0 ? '-' : '+'}${won(Math.abs(s.diff)).replace('원', '')}</span>`]; })),
@@ -125,7 +125,7 @@ export function render(cx) {
     ...d.lead.p.map((t, i) => `<p${i ? '' : ' class="az-hub-lead"'}>${inline(t, d)}</p>`),
     ...d.sections.flatMap((s) => [`<h2>${inline(s.h, d)}</h2>`, ...s.body.map((x) => (typeof x === 'string' ? para(x) : x.ul ? `<ul>${x.ul.map((t) => `<li>${inline(t, d)}</li>`).join('')}</ul>` : x.src ? `<p class="az-src">${inline(x.src, d)}</p>` : BLOCKS[x.block](cx, x)))]),
     `<h2>자료</h2><ul class="az-links">${d.sources.map(([t, u]) => `<li><a href="${esc(u)}">${esc(t)}</a></li>`).join('')}</ul>`,
-    `<p class="az-src">청약홈 자료를 받은 날 ${cx.at}. 접수 상태는 ${cx.today} 기준입니다. 신청 전에는 입주자모집공고 원문을 확인하시기 바랍니다.</p>`,
+    `<p class="az-src">${ym(cx.at)} ${+cx.at.slice(8)}일에 받은 청약홈 자료를 바탕으로 정리했습니다. 신청하기 전에는 입주자모집공고 원문을 꼭 확인하시기 바랍니다.</p>`,
   ].join('\n');
   return `<div class="az az-page az-hub">\n${body}\n</div>`;
 }
