@@ -459,5 +459,10 @@
     "youth-beotimmok",
     "beotimmok-2026",
     "rent-report"
+  ],
+  "dependents-change-2026": [
+    "points-2026",
+    "homeless-2026",
+    "ineligible-win"
   ]
 }
