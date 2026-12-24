@@ -19,9 +19,9 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 // 공개 스위치. 셋을 함께 켜고 node zip/live.mjs --go로 올린다(순서와 되돌리기는 그 파일 머리)
-export const FRONT_LIVE = false; // 새 첫 화면·안쪽 머리
-export const RESULTS_NATIONWIDE = false; // /results/ = 전국 결과 페이지. 그 전엔 「올해 청약 결과 모두 보기」가 사실이 아니다
-export const HUBS_LIVE = []; // 공개한 지역 페이지의 키(zip/hubs/<키>.json). 매일 실행이 다시 만드는 것도 이 목록뿐
+export const FRONT_LIVE = true; // 새 첫 화면·안쪽 머리
+export const RESULTS_NATIONWIDE = true; // /results/ = 전국 결과 페이지. 그 전엔 「올해 청약 결과 모두 보기」가 사실이 아니다
+export const HUBS_LIVE = ['siheung']; // 공개한 지역 페이지의 키(zip/hubs/<키>.json). 매일 실행이 다시 만드는 것도 이 목록뿐
 // 새 화면이 쓰는 워드프레스 사용자 템플릿 이름. 페이지의 template 값으로 고른다 — 본문·제목·틀이 한 번의 저장으로 같이 바뀌고 같이 돌아온다
 export const FRONT_TPL = 'az-front', INNER_TPL = 'az-inner';
 // 첫 화면의 워드프레스 주소·제목(지금과 같음)과 검색 설명. 설명은 발췌문으로 보낸다(Rank Math가 발췌문을 meta description으로 쓴다)
@@ -678,8 +678,9 @@ async function selfCheck() {
   // 평소: 120건 가운데 72건 미달(60%), 접수 13건, 큰 문구는 사흘 뒤 10곳
   const day = await run(T, { open: many });
   assert.deepEqual([day.facts.open, day.facts.rated, day.facts.under, day.facts.cells, day.facts.h1, day.facts.hero.length], [13, 120, 72, 120, '11월 23일, 전국 10곳에서 청약이 시작됩니다', 5]);
-  has(day, '무려 60%', '올해 발표된', '올해 경쟁률', '오늘(20일) 접수가 끝나는 단지도 2곳 있습니다.', '청약 결과 모음 보기', '단지별 분석 글 모두 보기', '분양 9곳, 무순위 1곳', '공고는 30%만', '공고는 90%가', '올해 나온 공고 가운데 경쟁률이 공개된 120건을'); not(day, '청약 결과 모두 보기', '요즘 청약 소식', '지역 페이지,');
-  assert.equal(day.html.match(/청약 결과 모음 보기/g).length, 2); // 그래프 아래, 최근 한 달 아래
+  const [WORD, OTHER] = RESULTS_NATIONWIDE ? ['올해 청약 결과 모두 보기', '청약 결과 모음 보기'] : ['청약 결과 모음 보기', '청약 결과 모두 보기']; // 결과 페이지로 가는 글자는 스위치에 따라 다르다
+  has(day, '무려 60%', '올해 발표된', '올해 경쟁률', '오늘(20일) 접수가 끝나는 단지도 2곳 있습니다.', WORD, '단지별 분석 글 모두 보기', '분양 9곳, 무순위 1곳', '공고는 30%만', '공고는 90%가', '올해 나온 공고 가운데 경쟁률이 공개된 120건을'); not(day, OTHER, '요즘 청약 소식', '지역 페이지,');
+  assert.equal(day.html.split(WORD).length - 1, 2); // 그래프 아래, 최근 한 달 아래
   assert.ok(day.needs.length >= 5 && day.needs.length <= 8 && /-1536\.jpg 1536w/.test(day.html) && !day.html.includes('-1600.jpg'));
   // 조용한 날: 띠 두 개뿐
   const quiet = await run(T, { open: [{ a: T }, { a: D(5) }, { a: D(5) }] }); assert.deepEqual([quiet.facts.open, quiet.facts.h1], [3, '11월 25일, 2곳에서 청약이 시작됩니다']); assert.ok(!quiet.html.includes('hp-wall'));
