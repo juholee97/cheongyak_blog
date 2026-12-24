@@ -3,7 +3,7 @@
  "regions": {
   "sejong": {"name":"세종","page":"/세종-청약/"},
   "siheung": {"name":"시흥","page":"/시흥-청약/"},
-  "busan": {"name":"부산","page":null},
+  "busan": {"name":"부산","page":"/부산-청약/"},
   "incheon": {"name":"인천","page":null},
   "seoul": {"name":"서울","page":null},
   "hwaseong": {"name":"화성·동탄","page":null},
