@@ -32,27 +32,39 @@
 
   <script type="text/template" id="tpl-hero">
   <section id="hero" class="hero" aria-label="이번 주 청약 요약">
-    <div class="hero-inner">
+    <div class="hm-panel">
       <div class="hero-main">
-        <h2>이번 주<br>청약 일정</h2>
+        <h2>이번 주 <br class="hm-br">청약 일정</h2>
         <p class="hero-date" data-hero="date">-</p>
         <div class="hero-stats">
-          <div class="hero-stat" style="--sc:var(--st-receipt)"><div class="k">접수</div><div class="n" data-hero="receipt">-</div></div>
-          <div class="hero-stat" style="--sc:var(--st-announce)"><div class="k">당첨자 발표</div><div class="n" data-hero="win">-</div></div>
-          <div class="hero-stat" style="--sc:var(--st-contract)"><div class="k">계약</div><div class="n" data-hero="con">-</div></div>
+          <div class="hero-stat"><div class="k">접수</div><div class="n" data-hero="receipt">-</div></div>
+          <div class="hero-stat"><div class="k">당첨자 발표</div><div class="n" data-hero="win">-</div></div>
+          <div class="hero-stat"><div class="k">계약</div><div class="n" data-hero="con">-</div></div>
         </div>
-        <a class="hero-cta" href="[##_blog_link_##]category/청약일정">전체 청약 달력 보기</a>
+        <div class="hm-go">
+          <a class="hero-cta" href="[##_blog_link_##]category/청약일정">전체 청약 달력 보기</a>
+          <a class="hm-check" href="/75">자격 확인</a>
+        </div>
       </div>
       <div class="hero-map">
         <div class="map-legend"><span class="map-legend-title">지역별 접수 곳 수</span><i class="l0"></i>0<i class="l1"></i>1<i class="l2"></i>2<i class="l3"></i>3–4<i class="l4"></i>5+</div>
         <div class="map-grid" data-hero="map"></div>
       </div>
     </div>
-    <div class="hero-inner hero-list-wrap">
-      <div class="hero-list-head"><h3>이번 주 남은 접수</h3><a href="[##_blog_link_##]category/청약일정" data-hero="more">달력에서 전체 보기</a></div>
-      <div class="hero-list" data-hero="list"></div>
-      <p class="hero-meta">기준 <b data-hero="updated">-</b> · 출처 청약홈(한국부동산원)·LH 청약플러스·SH·서울시 청년안심주택 · 일정은 입주자모집공고 기준이며 바뀔 수 있습니다</p>
+    <div class="hm-pair">
+      <section class="hm-box hm-find" aria-labelledby="hm-find-h">
+        <div class="hero-list-head"><h3 id="hm-find-h">먼저 볼 글</h3></div>
+        <a href="/75"><span class="hm-t"><b>정책대출 조건 한눈에 보기 <em>계산기</em></b><span>내 조건으로 받을 수 있는 대출 예비 확인</span></span><span class="hm-f"><b>12종</b><span>구입·전세</span></span></a>
+        <a href="/83"><span class="hm-t"><b>신혼부부 특별공급 소득 기준표</b><span>맞벌이·외벌이 금액 정리</span></span><span class="hm-f"><b>140%</b><span>외벌이 상한</span></span></a>
+        <a href="/79"><span class="hm-t"><b>청년 전세임대 신청 방법</b><span>접수부터 서류, 계약까지 순서대로</span></span><span class="hm-f"><b>100만원</b><span>1순위 보증금</span></span></a>
+        <a href="/78"><span class="hm-t"><b>지분적립형 계산 기준 <em>계산기</em></b><span>내 공고 값을 넣어 예비 계산</span></span><span class="hm-f"><b>월 77만원</b><span>광교 A17 예시</span></span></a>
+      </section>
+      <section class="hm-box hero-list-wrap" aria-labelledby="hm-src-h">
+        <div class="hero-list-head"><h3 id="hm-src-h">이번 주 남은 접수</h3><a href="[##_blog_link_##]category/청약일정" data-hero="more">달력에서 전체 보기</a></div>
+        <div class="hero-list" data-hero="list"></div>
+      </section>
     </div>
+    <p class="hero-meta">기준 <b data-hero="updated">-</b> · 출처 청약홈(한국부동산원)·LH 청약플러스·SH·서울시 청년안심주택 · 일정은 입주자모집공고 기준이며 바뀔 수 있습니다</p>
   </section>
   </script>
 
@@ -197,6 +209,7 @@
         </s_article_rep>
       </div>
 
+      <script src="./images/home.js"></script>
       <s_notice_rep>
         <s_permalink_article_rep>
           <article class="post">

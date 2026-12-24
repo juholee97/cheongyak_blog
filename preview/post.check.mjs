@@ -71,13 +71,22 @@ try {
   ok(at === 'pb-lead true true 16px 28.8px normal', `계산기 자리·모양: ${at}`);
   const b = await page.innerText('.cy-calc'); await page.fill('.cy-calc [data-k="rate"]', '3'); await page.waitForTimeout(100); ok(b !== (await page.innerText('.cy-calc')), '계산기: 값을 바꿔도 결과가 그대로');
 
-  // 「자격 확인」은 글에서만 아래 막대의 넷째 칸. 홈·목록은 그대로이고 post.js도 부르지 않는다
+  // 「자격 확인」은 글·홈·목록 모두 아래 막대의 넷째 칸. 홈·목록은 post.js를 부르지 않고 home.js가 목록 제목을 손질한다
   const bar = () => page.evaluate(() => { const r = document.querySelector('.cy-remote')?.getBoundingClientRect(), t = document.querySelector('.m-tabbar'); return r ? [getComputedStyle(t).paddingRight, Math.round(r.top) >= Math.round(t.getBoundingClientRect().top)].join(' ') : '없음'; });
   await page.goto(`${BASE}/post-sample`); const inPost = await bar(); ok(/^97\.5px true$/.test(inPost), `글: 아래 막대 넷째 칸 ${inPost}`);
   for (const path of ['/', '/category/x']) {
     asked.length = 0; await page.goto(BASE + path); const v = await bar();
-    ok(v === '0px false', `${path}: 아래 막대·자격 확인이 글 화면처럼 바뀜(${v})`);
+    ok(/^97\.5px true$/.test(v), `${path}: 아래 막대 넷째 칸 ${v}`);
     ok(!asked.some((u) => u.endsWith('/post.js')) && !(await page.$('.pb, .pb-rail, html.pb-on')), `${path}: 글이 아닌데 post.js가 돎`);
+    const l = await page.evaluate(() => { const c = [...document.querySelectorAll('.blog-main .post-grid .card')]; return { n: c.length, done: c.filter((e) => e.dataset.k && e.querySelector('.title .hm-a')).length, img: c.filter((e) => [...e.querySelectorAll('img')].some((i) => i.offsetHeight)).length, over: document.documentElement.scrollWidth - document.documentElement.clientWidth, tiles: document.querySelectorAll('.hm-panel .tile').length, find: document.querySelectorAll('.hm-find a').length, receipt: document.querySelector('.hm-panel [data-hero="receipt"]')?.textContent || '' }; });
+    ok(l.n > 0 && l.done === l.n && !l.img && l.over <= 0, `${path}: 글 목록 ${JSON.stringify(l)}`);
+    if (path === '/') ok(l.tiles === 17 && l.find === 4 && /^\d/.test(l.receipt), `홈: 남색 판·먼저 볼 글 ${JSON.stringify(l)}`);
+  }
+  // 쪽 번호가 가장 긴 가운데 쪽(이전 + 7칸 + 다음)에서도 옆으로 밀리지 않는다
+  for (const w of [360, 390]) {
+    await page.setViewportSize({ width: w, height: 844 });
+    const over = await page.evaluate(() => { document.querySelector('.paging').innerHTML = '<a class="prev ">‹ 이전</a>' + [1, 2, 3, 4, 5, 6, 7].map((n) => `<a class="num"><span${n === 4 ? ' class="selected"' : ''}>${n}</span></a>`).join('') + '<a class="next ">다음 ›</a>'; return document.documentElement.scrollWidth - document.documentElement.clientWidth; });
+    ok(over <= 0, `쪽 번호 7칸 ${w}px: 가로 넘침 ${over}`);
   }
   if (errors.length) fails.push('오류: ' + [...new Set(errors)].join(' / '));
 } finally {
@@ -85,4 +94,4 @@ try {
   server?.kill();
 }
 if (fails.length) { console.log('  글 화면 점검 실패\n   - ' + fails.join('\n   - ')); process.exit(1); }
-console.log('  글 화면(post.js) 점검 통과: 표본 글·한 줄 팁 없는 글·주간 글·공지, 360·390·1100px, 계산기 자리, 홈·목록 그대로');
+console.log('  글 화면(post.js) 점검 통과: 표본 글·한 줄 팁 없는 글·주간 글·공지, 360·390·1100px, 계산기 자리, 홈·목록 제목과 아래 막대');

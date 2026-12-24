@@ -90,26 +90,33 @@ export function itemHtml(it, w) {
 }
 
 // 썸네일(1200×630): 검색 결과에서 잘려 보이는 것을 기준으로 — 네이버는 가운데 정사각형, 구글은 가로형(16:9 근처)으로 자른다.
-// 그래서 카테고리·제목·핵심 숫자는 가운데 630×630 안에 크게, 양옆은 장식만. 글자는 칸에 맞게 줄여 넣는다(fit, 제목 두 줄은 같은 크기).
-export const THUMB_BG = { 청약가이드: '#0b4fc4', '대출·정책': '#0a6b52', 분양분석: '#4a3fa0', 청약일정: '#12306e' };
-// { category, lines: 제목 두 줄('\n'으로 나눔), label·value: 노란 칸(핵심 숫자), foot: 아래 작은 글씨 }
-export function searchThumbHtml({ category, lines, label: hk, value: hv, foot }) {
-  const bg = THUMB_BG[category] || THUMB_BG.청약가이드;
-  const grid = (x) => `<div style="position:absolute;top:0;bottom:0;${x};width:285px;display:grid;grid-template-columns:repeat(4,1fr);gap:14px;padding:34px 26px;opacity:.13">${Array.from({ length: 28 }, (_, i) => `<div style="border-radius:10px;background:#fff;${i % 7 === 3 ? 'opacity:1' : 'opacity:.45'}"></div>`).join('')}</div>`;
-  return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@500;700;900&display=swap">
-<style>*{box-sizing:border-box}body{margin:0;width:1200px;height:630px;font-family:'Noto Sans KR',sans-serif;-webkit-font-smoothing:antialiased}
-.fit{white-space:nowrap;display:inline-block}</style></head><body>
-<div style="width:1200px;height:630px;background:${bg};position:relative;overflow:hidden;color:#fff">
-  ${grid('left:0')}${grid('right:0')}
-  <div style="position:absolute;left:285px;top:0;width:630px;height:630px;padding:44px 40px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;text-align:center">
-    <div style="font-size:28px;font-weight:700;padding:6px 22px;border-radius:999px;background:rgba(255,255,255,.18)">${esc(category)}</div>
-    <div id="h" style="font-weight:900;line-height:1.12;letter-spacing:-0.04em;width:550px">${esc(lines).split('\n').map((l) => `<div><span class="fit" data-max="124">${l}</span></div>`).join('')}</div>
-    ${hv ? `<div style="background:#ffd43b;color:#1c1f24;border-radius:20px;padding:12px 28px 16px;max-width:550px"><div style="font-size:24px;font-weight:700;color:#5a4a00">${esc(hk)}</div><div><span class="fit" data-max="54" style="font-weight:900;letter-spacing:-0.03em;line-height:1.15">${esc(hv)}</span></div></div>` : ''}
-    <div style="font-size:21px;font-weight:500;opacity:.8">${esc(foot || '우리의 청약달력')}</div>
-  </div>
+// 그래서 글자는 모두 가운데 630×630 안에 둔다. 위는 남색 바탕에 제목 두 줄(같은 크기로 맞춤), 아래는 갈래 색 띠에 핵심 숫자(value를 「 · 」로 나눠 나란히).
+export const THUMB_BAND = {
+  청약일정: { bg: '#ffd34d', ink: '#0f2557', sub: '#3a3410' },
+  청약가이드: { bg: '#0b4fc4', ink: '#ffd34d', sub: '#ffffff' },
+  '대출·정책': { bg: '#0a6b52', ink: '#ffd34d', sub: '#ffffff' },
+  분양분석: { bg: '#4a3fa0', ink: '#ffd34d', sub: '#ffffff' },
+};
+// { category, lines: 제목 두 줄('\n'으로 나눔), label·value: 띠의 핵심 숫자, foot: 아래 작은 글씨 }
+export function searchThumbHtml({ category, lines, label, value, foot }) {
+  const b = THUMB_BAND[category] || THUMB_BAND.청약가이드, vals = String(value || '').split(/\s·\s/).filter(Boolean);
+  const top = vals.length ? 380 : 630;
+  return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+<style>*{box-sizing:border-box}body{margin:0;width:1200px;height:630px;font-family:Pretendard,sans-serif;-webkit-font-smoothing:antialiased;word-break:keep-all}
+.b{position:absolute;left:0;width:1200px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;overflow:hidden}
+.fit{display:inline-block;white-space:nowrap}.v{display:flex;align-items:baseline;justify-content:center;gap:34px;font-weight:900;line-height:1.1;letter-spacing:-.045em;font-variant-numeric:tabular-nums}
+.v span+span{padding-left:34px;border-left:4px solid currentColor}</style></head><body>
+<div class="b" style="top:0;height:${top}px;background:#0f2557;color:#fff;padding-top:6px">
+  <div style="font-size:34px;font-weight:700;color:#bccaea;margin-bottom:10px">${esc(category)}</div>
+  <div id="h" style="font-weight:900;line-height:1.14;letter-spacing:-.05em">${esc(lines).split('\n').map((l) => `<div><span class="fit" data-max="132" data-w="580">${l}</span></div>`).join('')}</div>
 </div>
-<script>document.fonts.ready.then(() => { for (const el of document.querySelectorAll('.fit')) { let s = +el.dataset.max; el.style.fontSize = s + 'px'; const w = el.dataset.max > 60 ? 550 : 490; while (el.getBoundingClientRect().width > w && s > 30) { s -= 2; el.style.fontSize = s + 'px'; } } const hs = [...document.querySelectorAll('#h .fit')], m = Math.min(...hs.map((e) => parseFloat(e.style.fontSize))); hs.forEach((e) => (e.style.fontSize = m + 'px')); document.body.dataset.fit = '1'; });</script>
-</body></html>`;
+${vals.length ? `<div class="b" style="top:${top}px;height:${630 - top}px;background:${b.bg};color:${b.ink};padding-bottom:2px">
+  <div style="font-size:36px;font-weight:700;color:${b.sub};letter-spacing:-.02em">${esc(label)}</div>
+  <div class="v fit" data-max="124" data-w="590">${vals.map((v) => `<span>${esc(v)}</span>`).join('')}</div>
+  <div style="font-size:26px;font-weight:600;color:${b.sub};margin-top:8px">${esc(foot || '우리의 청약달력')}</div>
+</div>` : ''}
+<script>document.fonts.ready.then(() => { const fit = (e) => { let s = +e.dataset.max; e.style.fontSize = s + 'px'; while (e.getBoundingClientRect().width > +e.dataset.w && s > 30) { s -= 2; e.style.fontSize = s + 'px'; } return s; };
+const hs = [...document.querySelectorAll('#h .fit')], m = Math.min(...hs.map(fit)); hs.forEach((e) => (e.style.fontSize = m + 'px')); document.querySelectorAll('.v.fit').forEach(fit); document.body.dataset.fit = '1'; });</script></body></html>`;
 }
 
 export async function renderPngs(pages, outDir) {

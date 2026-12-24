@@ -73,15 +73,15 @@ async function walkBuy(page, { price = 70000, region = '경기·인천' } = {}) 
 }
 
 try {
-  // ① 버튼: 분석 글이면 공고 번호, 휴대폰 글 화면은 탭 바의 넷째 칸(2026-12-24)·홈은 탭 바 위, 계산기 페이지엔 없음
+  // ① 버튼: 분석 글이면 공고 번호, 휴대폰은 글 화면·홈 모두 탭 바의 넷째 칸(2026-12-24), 계산기 페이지엔 없음
   {
     const { page, ctx } = await open('/post-analysis');
     const a = page.locator('a.cy-remote');
     ok((await a.getAttribute('href')) === '/calc#n=2026000496', `분석 글 버튼 주소 ${await a.getAttribute('href')}`);
     const r = await a.boundingBox(), bar = await page.locator('.m-tabbar').boundingBox(), tab = await page.locator('.m-tabbar a').last().boundingBox();
     ok(tab.x + tab.width <= r.x + 1 && r.y >= bar.y - 1 && r.y + r.height <= bar.y + bar.height + 1, '휴대폰 글 화면: 버튼이 탭 바의 넷째 칸이 아니거나 다른 칸과 겹침');
-    const home = await open('/'), hr = await home.page.locator('a.cy-remote').boundingBox(), hb = await home.page.locator('.m-tabbar').boundingBox();
-    ok(hr.y + hr.height <= hb.y, '휴대폰 홈: 버튼이 탭 바와 겹침');
+    const home = await open('/'), hr = await home.page.locator('a.cy-remote').boundingBox(), hb = await home.page.locator('.m-tabbar').boundingBox(), ht = await home.page.locator('.m-tabbar a').last().boundingBox();
+    ok(ht.x + ht.width <= hr.x + 1 && hr.y >= hb.y - 1 && hr.y + hr.height <= hb.y + hb.height + 1, '휴대폰 홈: 버튼이 탭 바의 넷째 칸이 아니거나 다른 칸과 겹침');
     await home.ctx.close();
     ok(r.height >= 44, '버튼 높이 44px 미만');
     await ctx.close();

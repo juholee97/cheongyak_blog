@@ -117,7 +117,7 @@ async function check() {
     if ((page === 'index' || page === 'category') && r.html.includes('/images/post.js"')) fail(`${page}: 글이 아닌데 post.js를 부름`);
     console.log(`  ${page} 렌더 확인`);
   }
-  for (const js of ['calendar.js', 'calc.js', 'calc2.js', 'todo.js', 'post.js']) try { execFileSync(process.execPath, ['--check', join(SKIN, 'images', js)]); console.log(`  ${js} 문법 확인`); } catch (e) { fail(`${js} 문법 오류\n` + e.stderr); }
+  for (const js of ['calendar.js', 'calc.js', 'calc2.js', 'todo.js', 'post.js', 'home.js']) try { execFileSync(process.execPath, ['--check', join(SKIN, 'images', js)]); console.log(`  ${js} 문법 확인`); } catch (e) { fail(`${js} 문법 오류\n` + e.stderr); }
   try { execFileSync(process.execPath, [join(ROOT, 'rules', 'check.mjs')], { stdio: 'inherit' }); } catch { fail('rules/check.mjs 실패'); }
   try { execFileSync(process.execPath, [join(ROOT, 'preview', 'calc_ui.check.mjs')], { stdio: 'inherit' }); } catch { fail('preview/calc_ui.check.mjs 실패'); }
   try { execFileSync(process.execPath, [join(ROOT, 'preview', 'calc2.check.mjs')], { stdio: 'inherit' }); } catch { fail('preview/calc2.check.mjs 실패'); }
