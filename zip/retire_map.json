@@ -1,7 +1,7 @@
 {
  "about": "공고별 옛 글을 어느 지역 페이지로 합치나(2026-12-24 확인). zip/retire.mjs가 읽는다. act: retire 지역 페이지로 301 + 임시글로 / keep 그대로 / undecided 받을 페이지가 없어 그대로(결정 필요) / hidden 원래 공개 글이 아님. mention: 지역 페이지 본문에 모두 있어야 하는 단지 이름. oldPaths: 지금도 글로 넘어오는 예전 주소. regions.page: 지역 페이지의 워드프레스 주소(정해지면 \"/한글-주소/\"로 적는다. 영문만인 주소는 티스토리 달력 버튼이 버린다)",
  "regions": {
-  "sejong": {"name":"세종","page":null},
+  "sejong": {"name":"세종","page":"/세종-청약/"},
   "siheung": {"name":"시흥","page":"/시흥-청약/"},
   "busan": {"name":"부산","page":null},
   "incheon": {"name":"인천","page":null},

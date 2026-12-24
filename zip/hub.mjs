@@ -140,9 +140,9 @@ const rateCell = (x) => (x.under ? `<b class="u">${rateText(x.first.rate)}</b>` 
 const nameOf = (cx, x) => { const t = esc(cx.d.short[x.no] || x.name), u = cx.d.live[x.no]; return u ? `<a href="${esc(u)}">${t}</a>` : t; };
 
 /* ---------- 그림 ---------- */
-// 공식 조감도·투시도(data/zip_views.json)와 첫 화면에 쓰려고 받아 둔 그림(photos/index.json). 그림마다 출처를 함께 적는다.
-// { 공고번호: { url: 사이트에 올라간 주소(없으면 null), local: 미리보기 폴더에서 본 길, credit, label, w, h } }. 뒤 묶음은 아직 사이트에 없어 url이 없다
-const PHOTOS = 'preview/home_20261224/photos', SKIP = new Set(['2026910280', '2026910283', '2026910281']); // 지도 2장, 글자표가 붙은 그림 1장
+// 공식 조감도·투시도(data/zip_views.json)와 직접 모은 큰 그림(data/zip_front_photos/index.json). 그림마다 출처를 함께 적는다.
+// { 공고번호: { url: 사이트에 올라간 주소(없으면 null), local: 미리보기 폴더에서 본 길, credit, label, w, h } }. 큰 그림의 url은 지역 페이지에서만 sitePictures()가 더한다
+const PHOTOS = 'data/zip_front_photos', SKIP = new Set(['2026910280', '2026910283', '2026910281']); // 지도 2장, 글자표가 붙은 그림 1장
 export async function loadPictures(root = ROOT) {
   const read = async (f) => JSON.parse(await readFile(join(root, f), 'utf8').catch(() => '{}')), [views, photos] = await Promise.all([read('data/zip_views.json'), read(`${PHOTOS}/index.json`)]), out = {};
   const put = (no, v, local, url, w, h) => { if (!SKIP.has(no)) out[no] = { url, local, w, h, label: v.label || '조감도', credit: `${v.label || '조감도'} · ${v.site || (/lh\.or\.kr/.test(v.page || '') ? 'LH 청약플러스 공고' : '분양 홈페이지')}` }; };
@@ -150,9 +150,15 @@ export async function loadPictures(root = ROOT) {
   for (const [no, v] of Object.entries(views)) if (v?.file) put(no, v, `../../${v.file}`, v.url || out[no]?.url || null, 800, 500);
   return out;
 }
+// 사이트에 올려 둔 큰 그림의 주소(data/zip_front_media.json — front.mjs mediaFor가 적는다)를 더한다. 조감도 장부에 주소가 있는 공고는 그대로 둔다. set: [폭, 높이, 주소] 768px부터
+export async function sitePictures(pics, root = ROOT) {
+  const media = JSON.parse(await readFile(join(root, 'data/zip_front_media.json'), 'utf8').catch(() => '{}'));
+  for (const [no, p] of Object.entries(pics)) { const set = p.url ? [] : (media[no]?.sizes || []).filter(([w]) => w >= 768); if (set.length) { const [w, h, url] = set.at(-1); Object.assign(p, { url, w, h, set }); } }
+  return pics;
+}
 // 화면에 넣을 그림. at: 'local'(미리보기) | 'url'(사이트). 사이트에 없는 그림은 사이트 본문에 넣지 않는다
 export function pictureOf(pics, no, at = 'url') { const p = pics?.[no]; return p?.[at] ? { ...p, src: p[at] } : null; }
-export const pictureTag = (p, alt, first) => `<img src="${esc(p.src)}" width="${p.w}" height="${p.h}" alt="${esc(alt)}"${first ? ' fetchpriority="high"' : ' loading="lazy" decoding="async"'}>`;
+export const pictureTag = (p, alt, first) => `<img src="${esc(p.src)}" width="${p.w}" height="${p.h}" alt="${esc(alt)}"${p.set?.length > 1 && p.src === p.url ? ` srcset="${p.set.map(([w, , u]) => `${esc(u)} ${w}w`).join(', ')}" sizes="${first ? '100vw' : '(min-width: 900px) 58vw, 50vw'}"` : ''}${first ? ' fetchpriority="high"' : ' loading="lazy" decoding="async"'}>`;
 // 그림에 붙일 이름: 공고 이름에서 괄호와 「추가입주자모집공고」 같은 꼬리를 뗀다
 const plainName = (x) => cut(x.name).replace(/\s*(신혼희망타운)?\s*(잔여세대)?\s*추가\s*입주자\s*모집공고$/, '');
 
@@ -342,7 +348,7 @@ export function lint(cx, html, posts) {
 
 // picAt: 'url'이면 사이트에 올라간 그림만, 'local'이면 미리보기 폴더에서 보는 그림
 export async function open(key, today = kst(), picAt = 'url') {
-  const text = JSON.parse(await readFile(join(ROOT, `zip/hubs/${key}.json`), 'utf8')), raw = await load(), at0 = contextOf(text, records(raw), await trades(text), today), d = atDate(text, today, (w) => evalIn(at0, w) === true), cx = { ...at0, d, pics: await loadPictures(), picAt, at: new Date(Date.parse(raw.at) + 9 * 36e5).toISOString().slice(0, 10) };
+  const text = JSON.parse(await readFile(join(ROOT, `zip/hubs/${key}.json`), 'utf8')), raw = await load(), at0 = contextOf(text, records(raw), await trades(text), today), d = atDate(text, today, (w) => evalIn(at0, w) === true), cx = { ...at0, d, pics: await sitePictures(await loadPictures()), picAt, at: new Date(Date.parse(raw.at) + 9 * 36e5).toISOString().slice(0, 10) };
   const keys = new Set([...Object.keys(d.live), ...Object.values(d.receipt || {}).map((c) => c.cite[0]), ...[d.lead, ...d.sections].flatMap((s) => (s.cite || []).map((c) => c[1]))]), posts = {};
   for (const k of keys) posts[k] = await readFile(join(ROOT, `data/zip_deep/${k}.json`), 'utf8').catch(() => '');
   return { d, cx, posts, html: render(cx) };
@@ -420,6 +426,9 @@ async function selfCheck(key) {
   // ref: 자료 목록에 있는 출처와, 보이는 숫자가 든 확인 내용이 있어야 통과한다
   const refs = (l) => bad((d) => { d.lead.p[0] += ' 60%입니다.'; d.lead.ref = l; }).filter((x) => /60|출처/.test(x)).length, src = o.d.sources[0][0];
   assert.deepEqual([refs([['60%', src, '물량의 60%']]), refs([['60%', '없는 자료', '물량의 60%']]) > 0, refs([['60%', src, '물량의 절반']]) > 0, refs([]) > 0], [0, true, true, true]);
+  // 큰 그림: 사이트에 올린 주소일 때만 크기별 그림을 함께 적는다. 조감도 장부에 주소가 있는 공고는 바꾸지 않는다
+  const big = { url: 'https://a/b.jpg', local: 'b.jpg', w: 9, h: 9, set: [[768, 480, 'https://a/s.jpg'], [1600, 1000, 'https://a/b.jpg']] }, kept = { x: { url: 'https://a/v.jpg', w: 800, h: 500 } };
+  assert.deepEqual([/srcset="https:\/\/a\/s\.jpg 768w, https:\/\/a\/b\.jpg 1600w"/.test(pictureTag({ ...big, src: big.url }, 'ㄱ')), /srcset/.test(pictureTag({ ...big, src: big.local }, 'ㄱ')), (await sitePictures(structuredClone(kept))).x], [true, false, kept.x]);
   // 접수가 끝난 뒤에도 글을 그대로 두면 「지금 넣을 수 있는 공고」 주장이 걸려야 한다. until대로 바뀐 글은 통과한다
   const later = await open(key, '2027-01-06'), stale = { ...later.cx, d: o.d };
   assert.ok(lint(stale, render(stale), o.posts).some((x) => x.includes('이제 사실이 아닌 주장')) && render(stale).includes('공고가 없습니다'));

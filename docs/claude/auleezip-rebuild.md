@@ -85,7 +85,7 @@
 구역 블록: `area`(공고별 분양가·경쟁률), `price`(84㎡ 분양가 그림, `chartNot`으로 뺀 공고와 `p84.drop`으로 뺀 주택형은 주석에 적는다. 상한제를 적용하지 않은 점이 민간택지가 아니면 `off`에 이유), `result`(1순위 결과), `resale`(분양권·매매), `lotto`(무순위), `dong`(동네별 84㎡ 중앙값, 5건 이상), `open`(접수 중·예정).
 
 공개하기(사용자가 화면을 보고 승인한 뒤)
-1. 그림을 `data/zip_front_photos/`에 파일과 `index.json` 줄로 더한다(출처 필수).
+1. 그림을 `data/zip_front_photos/`에 파일과 `index.json` 줄로 더한다(출처 필수, 미리보기도 이 폴더를 읽는다). 사이트에 올리는 일은 다음 줄의 `--draft`·`--go`가 하고, 읽기만 할 때는 올릴 그림을 알려 준다.
 2. `node zip/live.mjs --add <키>`(읽기만) → `--add <키> --draft`(비공개 확인 페이지) → `--add <키> --go`. 실패하면 스스로 되돌리고, 06:50~08:30에는 거절한다. 되돌리기는 `--add <키> --back`.
 3. `zip/front.mjs` `HUBS_LIVE`에 키를 넣고 `node zip/publish.mjs --go --pages`.
 4. `zip/retire_map.json` `regions.<키>.page`에 주소를 적고, 옛 글 합치기는 따로 승인을 받는다.

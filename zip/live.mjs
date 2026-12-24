@@ -19,7 +19,7 @@ import { readFile, readdir, writeFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ROOT } from '../tistory/common.mjs';
 import { wp as realWp, loadRetired } from './wp.mjs';
-import { FRONT_LIVE, RESULTS_NATIONWIDE, HUBS_LIVE, FRONT_TPL, INNER_TPL, FRONT_PAGE, block, published, hubSlugs, refreshOnce, produce, innerPage } from './front.mjs';
+import { mediaFor, FRONT_LIVE, RESULTS_NATIONWIDE, HUBS_LIVE, FRONT_TPL, INNER_TPL, FRONT_PAGE, block, published, hubSlugs, refreshOnce, produce, innerPage } from './front.mjs';
 import { FRONT_TEMPLATE, INNER_TEMPLATE, TITLES, frontHeader, purge as realPurge } from './site.mjs';
 
 const SITE = 'https://auleezip.com', TPL = 'templates/twentytwentyfive//', HEADER = 'template-parts/twentytwentyfive//header', BACK = 'node zip/live.mjs --back', TEST_TPL = 'az-inner-test';
@@ -158,6 +158,11 @@ export async function back(io) {
 const MAX = 110e3, bookFile = (io, key) => join(io.dir, `live_add_${key}.json`), readBook = async (io, key) => JSON.parse(await readFile(bookFile(io, key), 'utf8').catch((e) => { if (e.code === 'ENOENT') return 'null'; throw e; }));
 // 매일 07:00 실행과 겹치는 시각에는 쓰지 않는다(zip/retire.mjs와 같은 시간)
 const paused = (io) => { const t = +(io.now?.() ?? kst()).slice(11, 16).replace(':', ''), on = t >= 650 && t < 830; if (on) io.log('06:50~08:30은 매일 실행과 겹쳐 하지 않음 — 그 뒤에 다시'); return on; };
+// 미리보기에 보이는 그림 가운데 사이트에 없는 것. upload면 올린다(front.mjs mediaFor가 주소를 data/zip_front_media.json에 적고 hub.mjs가 읽는다)
+async function addPictures(key, today, upload) {
+  const { html } = await (await import('./hub.mjs')).open(key, today, 'local'), needs = [...html.matchAll(/<img src="[^"]*\/(\d+)\.jpg"[^>]* alt="([^"]+)"/g)].map(([, no, alt]) => ({ no, alt })), m = await mediaFor(needs, { upload });
+  return { m, text: `그림 ${needs.length}장: 사이트에 있음 ${m.reused.length}${m.uploaded.length ? ` · 새로 올림 ${m.uploaded.length}` : ''}${m.missing.length ? ` · ${upload ? '올리지 못함' : '올릴 것'} ${m.missing.map((x) => x.no).join(' ')}` : ''}` };
+}
 // 올릴 페이지 한 벌과 글 검사에서 걸린 것 전부
 async function buildAdd(key, today) {
   if (!(key in await hubSlugs())) throw new Error(`zip/hubs/${key}.json이 없거나 slug가 없음`);
@@ -228,8 +233,9 @@ export async function addBack(io, key, slug) {
 }
 export async function runAdd(key, mode, io = realIo, today = kst().slice(0, 10)) {
   if (mode === '--back') return addBack(io, key, (await hubSlugs())[key]);
-  if (mode === '--draft') return draft(io, today, [key]);
   if (mode === '--go') { if (paused(io)) return false; await refreshOnce(today); }
+  const pictures = await addPictures(key, today, !!mode); io.log(pictures.text); if (mode && pictures.m.missing.length) return false;
+  if (mode === '--draft') return draft(io, today, [key]);
   const plan = await buildAdd(key, today);
   if (mode === '--go') return addGo(io, key, plan);
   io.log(`읽기만 했습니다.\n${addTable(plan, await addStop(io, key, plan))}`);
