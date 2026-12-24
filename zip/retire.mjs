@@ -15,8 +15,8 @@ import { robotsOf } from './noindex.mjs';
 
 const SITE = 'https://auleezip.com', GAP = 700, STOP = 3, PAUSE = [650, 830]; // PAUSE: 매일 07:00 실행과 겹치지 않게 --go·--undo를 막는 시각(시분)
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36'; // 방화벽이 기본 UA를 막는다
-// 모듈이 켜졌는지 밖에서 보는 주소: 그림 주소는 Rank Math가 첫 화면으로 넘기는데, 모듈이 켜져 있을 때만 물음표 뒤를 붙여 준다(1.0.281 소스)
-const PROBE = `${SITE}/deep-2026000531-bars/?zq=1`;
+// 모듈이 켜졌는지: 넘김 만드는 주소에 OPTIONS로 물으면(쓰기 없음) 워드프레스가 권한 함수를 돌려 Allow에 POST를 적는데, Rank Math는 그 함수에서 모듈부터 본다.
+// 그림 주소가 물음표 뒤를 붙여 넘기는지로 보던 방법은 틀렸다(2026-12-25: 그 판정은 모듈을 불러오기 전에 이뤄져 켜져 있어도 늘 꺼짐으로 보인다)
 // 워드프레스가 옛 주소를 넘겨 주는 글(색인 시험 글이라 합치지 않는다). Rank Math 「Auto Post Redirect」를 켜면 이 기능이 꺼져 여기서 걸린다
 const CANARY = `${SITE}/deep-2026000527/`;
 
@@ -39,6 +39,13 @@ const real = {
   say: (s) => console.log(s),
   wp: async (...a) => (await import('./wp.mjs')).wp(...a),
   purge: async () => (await import('./site.mjs')).purge(),
+  allow: async () => {
+    const { env } = await import('./wp.mjs'), [url, user, pass] = [await env('WP_URL'), await env('WP_USER'), await env('WP_APP_PASSWORD')];
+    if (!url?.startsWith('https://') || !user || !pass) throw new Error('.env에 WP_URL(https)·WP_USER·WP_APP_PASSWORD 필요');
+    const r = await fetch(`${url.replace(/\/$/, '')}/wp-json/rankmath/v1/updateRedirection`, { method: 'OPTIONS', headers: { Authorization: 'Basic ' + Buffer.from(`${user}:${pass}`).toString('base64') }, signal: AbortSignal.timeout(20e3) });
+    if (r.status !== 200) throw new Error(`HTTP ${r.status}`);
+    return r.headers.get('allow') || '';
+  },
   // 실제 주소를 넘김을 따라가지 않고 연다
   get: async (url) => {
     const r = await fetch(url, { redirect: 'manual', headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(20e3) });
@@ -60,8 +67,8 @@ export function tool(io) {
 
   // 사이트 준비 상태: 넘김 모듈, 옛 주소 넘김
   async function site() {
-    const p = await get(PROBE), c = await get(CANARY);
-    return { module: p.status === 301 ? (/[?&]zq=1/.test(p.location || '') ? 'on' : 'off') : 'unknown', oldSlug: c.status === 301 && !same(c.location, SITE) && !same(c.location, `${SITE}/`), saw: { probe: saw(p), canary: saw(c) } };
+    const a = await io.allow().then((v) => ({ on: /\bPOST\b/.test(v) }), (e) => ({ err: e.message })), c = await get(CANARY);
+    return { module: a.err ? 'unknown' : a.on ? 'on' : 'off', oldSlug: c.status === 301 && !same(c.location, SITE) && !same(c.location, `${SITE}/`), saw: { allow: a.err, canary: saw(c) } };
   }
   // 지역 페이지가 받을 준비가 됐나 → { to, stop: [지역 전체를 막는 이유], bad: { 키: [이유] }, note: [알림] }
   async function hub(map, region, rows) {
@@ -97,10 +104,10 @@ export function tool(io) {
     io.say(`${map.regions[region].name}: 합칠 글 ${todo.length}편${all.length - todo.length - open.length ? ` · 이미 합침 ${all.filter((p) => book[p.key]).length}편` : ''}${open.length ? ` · 접수가 안 끝나 그대로 ${open.length}편(${open.map((p) => p.key).join(', ')})` : ''}`);
     for (const p of todo) io.say(`  ${p.key} (id ${p.id}) ${[p.path, ...(p.oldPaths || [])].join(' · ')} → ${h.to ? dec(h.to) : '(페이지 미정)'} · ${p.name}`);
     for (const n of h.note) io.say(`  주의: ${n}`);
-    const why = [...h.stop, ...(s.module === 'off' ? ['Rank Math 「Redirections」 모듈이 꺼져 있음(주인이 켜야 함)'] : []), ...(s.oldSlug ? [] : [`옛 주소 넘김이 안 됨(${CANARY} ${s.saw.canary}): Rank Math 「Auto Post Redirect」가 켜졌는지 확인`])];
+    const why = [...h.stop, ...(s.module === 'off' ? ['Rank Math 「Redirections」 모듈이 꺼져 있음(주인이 켜야 함) — 또는 이 계정에 넘김 권한이 없음'] : []), ...(s.oldSlug ? [] : [`옛 주소 넘김이 안 됨(${CANARY} ${s.saw.canary}): Rank Math 「Auto Post Redirect」가 켜졌는지 확인`])];
     for (const t of why) io.say(`  ✗ ${t}`);
     for (const [k, t] of Object.entries(h.bad)) io.say(list(k, t));
-    if (s.module === 'unknown') io.say(`  주의: 모듈이 켜졌는지 밖에서 알 수 없음(${s.saw.probe}). 꺼져 있으면 첫 글의 넘김 만들기가 거절되고 아무것도 바뀌지 않는다`);
+    if (s.module === 'unknown') io.say(`  주의: 모듈이 켜졌는지 알 수 없음(${s.saw.allow}). 꺼져 있으면 첫 글의 넘김 만들기가 거절되고 아무것도 바뀌지 않는다`);
     return why.length + Object.keys(h.bad).length;
   }
 
@@ -251,11 +258,11 @@ async function selfCheck() {
     const to = (l, q) => ({ status: 301, location: l + (q ? `?${q}` : ''), html: '' }), clone = (v) => JSON.parse(JSON.stringify(v));
     const io = {
       root, now: () => new Date(w.clock), sleep: async () => {}, say: (s) => w.log.push(s),
+      allow: async () => { if (w.module === null) throw new Error('HTTP 503'); return w.module ? 'POST' : ''; },
       purge: async () => { if (w.purgeWorks) w.cache.clear(); return true; },
       get: async (url) => {
         const [u, q] = url.split('?'), path = decodeURIComponent(u.slice(SITE.length)), slug = slugOf(path);
         if (!q && w.cache.has(path)) return clone(w.cache.get(path));
-        if (slug === 'deep-2026000531-bars') return w.module === null ? { status: 404, html: '' } : to(SITE, w.module ? q : '');
         const rule = w.module && w.rules.find((r) => r.from === slug);
         if (rule) return to(rule.to, q);
         if (slug === 'deep-2026000527') return w.autoRedirect ? { status: 404, html: '' } : to(enc('광교-글'));

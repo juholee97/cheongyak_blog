@@ -46,8 +46,10 @@
 ## 옛 글 합치기 (`zip/retire.mjs`)
 지역 페이지 하나가 공개될 때마다 그 지역 글만 합친다. 순서:
 1. 지역 페이지 공개(사용자 승인) → `zip/retire_map.json` `regions.<키>.page`에 주소. 주소는 한글로 정한다(`/시흥-청약/`) — 달력이 영문만 있는 페이지 주소를 버린다.
-2. 사용자가 Rank Math 「Redirections」 모듈을 켠다. 「Auto Post Redirect」는 끈 채로 둔다(켜면 `deep-…` → 한글 주소 넘김이 깨진다).
-3. 글 하나로 먼저 해 본다: `node zip/retire.mjs --region siheung --only apt-2026820012 --go` → `--verify` → 나머지.
+2. Rank Math 「Redirections」 모듈은 2026-12-25에 켰다(사용자 승인). 끄면 합친 글의 옛 주소가 모두 404가 된다. 「Auto Post Redirect」는 끈 채로 둔다(켜면 `deep-…` → 한글 주소 넘김이 깨진다). 만들어진 넘김은 관리자 왼쪽 메뉴 「리디렉션」에서 볼 수 있다.
+3. 글 하나로 먼저 해 본다: `node zip/retire.mjs --region <키> --only <글> --go` → `--region <키> --verify` → 나머지. 끝나면 `node zip/publish.mjs --go --pages`로 목록과 달력 링크를 바로 갱신한다(안 하면 다음 07:00에 된다).
+
+**시흥 7편은 2026-12-25에 합쳤다**(사용자 「합쳐 줘」). 되돌리기 `node zip/retire.mjs --region siheung --undo`.
 
 공개 글이 줄면 `index_watch`의 미색인 비율이 올라 새 글 멈춤이 걸릴 수 있다. 숫자를 볼 때 합친 글 수를 함께 본다. 옛 글 60편은 올린 그림과 주소가 같아서, 지우거나 주소를 바꾸면 그 주소가 첫 화면으로 넘어간다.
 
