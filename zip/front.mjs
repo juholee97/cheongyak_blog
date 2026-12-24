@@ -450,8 +450,8 @@ export async function buildFront({ today = kst(), urls = LINKS, media = {}, note
 }
 export const block = (html) => `<!-- wp:html -->\n${html}\n<!-- /wp:html -->`;
 const texts = async () => ({ ask: await json(join(ROOT, 'zip/front/ask.json')), notes: (await json(join(ROOT, 'zip/front/notes.json'))).notes });
-// 지역 페이지의 워드프레스 주소(zip/hubs/<키>.json의 slug): { 키: '시흥-청약' }
-export const hubSlugs = async () => { const dir = join(ROOT, 'zip/hubs'), out = {}; for (const f of (await readdir(dir)).filter((f) => f.endsWith('.json'))) { const { slug } = await json(join(dir, f)); if (slug) out[f.slice(0, -5)] = slug; } return out; };
+// 지역 페이지의 워드프레스 주소(zip/hubs/<키>.json의 slug): { 키: '시흥-청약' }. 쓰다 만 파일 하나 때문에 다른 지역까지 멈추지 않게, 못 읽는 파일은 알리고 건너뛴다
+export const hubSlugs = async () => { const dir = join(ROOT, 'zip/hubs'), out = {}; for (const f of (await readdir(dir)).filter((f) => f.endsWith('.json'))) { const { slug } = await json(join(dir, f)).catch((e) => { console.log(`zip/hubs/${f}를 읽지 못해 건너뜀: ${e.message}`); return {}; }); if (slug) out[f.slice(0, -5)] = slug; } return out; };
 export const urlOf = (slug) => `${SITE}/${encodeURIComponent(slug).toLowerCase()}/`; // 워드프레스는 한글 주소를 소문자 퍼센트로 돌려준다
 // 지금 공개된 글·페이지 주소(읽기만). 임시글로 가는 링크를 막는 데 쓴다. soon: 이번에 함께 공개할 지역 페이지의 키(zip/live.mjs)
 export async function published(soon = []) {

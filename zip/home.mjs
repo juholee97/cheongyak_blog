@@ -205,7 +205,8 @@ export async function verifiedDates(root = ROOT) {
   const out = {}, dir = join(root, 'data/zip_deep'), hubDir = join(root, 'zip/hubs'), deeps = {};
   await Promise.all((await readdir(dir)).filter((f) => f.endsWith('.json')).map(async (f) => { const j = JSON.parse(await readFile(join(dir, f), 'utf8')), k = f.slice(0, -5); deeps[k] = j; if (/^\d{4}-\d\d-\d\d$/.test(j.receipt || '')) out[k] = { start: j.receipt }; }));
   const files = (await readdir(hubDir)).filter((f) => f.endsWith('.json'));
-  for (const f of files) Object.assign(out, JSON.parse(await readFile(join(hubDir, f), 'utf8')).receipt || {});
+  // 쓰다 만 지역 자료 하나 때문에 첫 화면·결과·다른 지역의 매일 갱신이 멈추지 않게, 못 읽는 파일은 알리고 건너뛴다
+  for (const f of files) { try { Object.assign(out, JSON.parse(await readFile(join(hubDir, f), 'utf8')).receipt || {}); } catch (e) { console.error(`지역 자료를 못 읽어 건너뜀 ${f}: ${e.message}`); } }
   return { verified: out, deeps, hubs: new Set(files.map((f) => f.slice(0, -5))) };
 }
 // urls: 미리보기는 옆 파일로. 사이트에 올릴 때는 buildResults가 공개된 지역 페이지의 주소로 바꾼다

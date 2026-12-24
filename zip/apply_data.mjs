@@ -79,7 +79,8 @@ function typeOf(m, cm, sc, remndr) {
   const r1 = remndr ? cm : cm.filter((r) => n0(r.SUBSCRPT_RANK_CODE) === 1), r2 = remndr ? [] : cm.filter((r) => n0(r.SUBSCRPT_RANK_CODE) === 2);
   const sup = r1.length ? n0(r1[0].SUPLY_HSHLDCO) : null, req = r1.length ? r1.reduce((t, r) => t + n0(r.REQ_CNT), 0) : null, req2 = r2.reduce((t, r) => t + n0(r.REQ_CNT), 0);
   return { ty: m.HOUSE_TY.trim(), area: areaOf(m.HOUSE_TY), price: n0(m.LTTOT_TOP_AMOUNT) || null, general: n0(m.SUPLY_HSHLDCO), special: n0(m.SPSPLY_HSHLDCO),
-    sup, req, req2, rate: sup ? req / sup : null, under: sup ? req < sup : null, left: sup == null ? null : Math.max(0, sup - req - req2), score: scoreOf(sc) };
+    sup, req, req2, rate: sup ? req / sup : null, under: sup ? req < sup : null, left: sup == null ? null : Math.max(0, sup - req - req2), score: scoreOf(sc),
+    reqBy: r1.length && !remndr ? Object.fromEntries([...new Set(r1.map((r) => r.RESIDE_SENM))].map((a) => [a, r1.filter((r) => r.RESIDE_SENM === a).reduce((t, r) => t + n0(r.REQ_CNT), 0)])) : null }; // 1순위 신청을 거주지역(해당지역·기타지역)으로 나눈 것
 }
 
 // 공고 하나의 기록. src: 'apt'(분양 공고) | 'remndr'(무순위·불법행위 재공급)

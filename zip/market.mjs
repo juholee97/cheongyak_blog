@@ -1,7 +1,7 @@
 // 심층 분석 글 「지금 시장」 칸 자료(2026-11-02 사용자 지시: 정책·거시·지금 시장과 이 청약의 관계를 함께 보라): 단지가 속한 시·군·구의 아파트 매매 흐름을
 // 국토교통부 실거래가 API로 직접 계산한다 — 분기별 거래량·전용 3.3㎡당 중앙값, 2021년 이후 고점 대비 지금, 최근 12개월 거래량 변화, 분양권 거래, 신축(준공 5년 이내) 가격.
 // node zip/market.mjs <시군구코드 5자리 | 주소>   → data/market/<코드>.json + 글자 요약(세션이 글에 옮긴다). 금리는 data/rates.json(한국은행 ECOS)을 함께 찍는다
-// 실거래 캐시(data/rtms_cache/<종류>_<코드>_<연월>.json)는 posts/trades.mjs와 같은 파일을 쓴다 — 지난 달은 다시 받지 않는다.
+// 실거래 캐시(data/rtms_cache/<종류>_<코드>_<연월>.json)는 posts/trades.mjs와 같은 파일을 쓴다 — 신고 기한이 지난 달은 다시 받지 않는다.
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ROOT } from '../tistory/common.mjs';
@@ -18,7 +18,9 @@ const FROM = '2021-01'; // 전고점(2021~2022)을 담는 시작 달
 async function monthItems(lawd, ym, key, kind) {
   const f = join(ROOT, 'data/rtms_cache', `${kind}_${lawd}_${ym.replace('-', '')}.json`), today = new Date().toISOString().slice(0, 10);
   const hit = JSON.parse(await readFile(f, 'utf8').catch(() => 'null'));
-  if (hit && (ym < today.slice(0, 7) || hit.at === today)) return hit.items;
+  // 신고 기한이 30일이라 그 달이 끝나고 한 달이 더 지난 뒤에 받은 것만 굳은 것으로 본다(2026-12-25: 11월 4일에 받은 11월분이 29건인 채 남아 있던 일)
+  const [y, m] = ym.split('-').map(Number), settled = new Date(Date.UTC(y, m + 1, 1)).toISOString().slice(0, 10);
+  if (hit && (hit.at >= settled || hit.at === today)) return hit.items;
   const out = [];
   for (let page = 1; page <= 10; page++) {
     useApi('datago');

@@ -4,6 +4,11 @@
 // node zip/live.mjs --go      스위치 셋이 모두 켜져 있을 때만 올린다
 // node zip/live.mjs --back    마지막 저장본으로 되돌린다(여러 번 해도 같다). 그 뒤 스위치를 끄고 node zip/publish.mjs --go --pages
 // node zip/live.mjs --check   만든 사이트로 점검: 쓰기가 어디서 끊겨도 --back이 처음 그대로 돌려놓는가(워드프레스를 부르지 않는다)
+// 새 화면이 이미 공개된 뒤 지역 페이지 하나를 더할 때(첫 화면·결과·다른 지역은 건드리지 않는다):
+// node zip/live.mjs --add <키>          읽기만: 글 검사, 주소가 비었는지, 만들 페이지의 제목·설명·크기, 막는 것
+// node zip/live.mjs --add <키> --draft  비공개 확인 페이지(rebuild-test-<키>)만
+// node zip/live.mjs --add <키> --go     임시글로 저장해 대조 → 공개 → 캐시 비우기 → 실제 주소 확인. 안 되면 임시글로 돌려놓는다. 장부 data/live_add_<키>.json. HUBS_LIVE에는 그 뒤에 사람이 넣는다
+// node zip/live.mjs --add <키> --back   HUBS_LIVE에서 뺀 뒤 그 페이지를 임시글로(지우지 않는다)
 //
 // --go 순서: 자료·그림·본문·템플릿을 모두 만들고 검사 → 바꿀 것의 지금 내용을 data/live_backup_<날짜시각>.json에 저장 → 쓰기(몇 초) → 다시 불러와 대조 → 캐시 비우기 한 번.
 //   이 사이트는 글을 고쳐도 캐시가 저절로 비워지지 않아, 비우기 전까지 방문자는 예전 화면을 본다. 그래서 대조가 끝난 뒤에 비운다. 대조는 주소 뒤에 ?az=시각을 붙여 캐시를 비켜 본다.
@@ -13,7 +18,7 @@
 import { readFile, readdir, writeFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ROOT } from '../tistory/common.mjs';
-import { wp as realWp } from './wp.mjs';
+import { wp as realWp, loadRetired } from './wp.mjs';
 import { FRONT_LIVE, RESULTS_NATIONWIDE, HUBS_LIVE, FRONT_TPL, INNER_TPL, FRONT_PAGE, block, published, hubSlugs, refreshOnce, produce, innerPage } from './front.mjs';
 import { FRONT_TEMPLATE, INNER_TEMPLATE, TITLES, frontHeader, purge as realPurge } from './site.mjs';
 
@@ -145,13 +150,101 @@ export async function back(io) {
   await run('캐시 비우기', async () => { if (!await io.purge()) throw new Error('비우지 못함 — node zip/site.mjs --purge'); });
   for (const l of links) await run(`화면 ${decodeURI(l)}`, async () => { const { status, text } = await io.get(`${l}?az=${Date.now()}`); if (status !== 200 || /class="az-inn|class="hp"/.test(text)) throw new Error(`HTTP ${status}, 새 화면이 남아 있음`); });
   io.log(bad.length ? `되돌리지 못한 것 ${bad.length}: ${bad.join(', ')} — 같은 명령을 다시` : '되돌리기 끝. 이어서 zip/front.mjs의 스위치를 끄고(FRONT_LIVE·RESULTS_NATIONWIDE false, HUBS_LIVE []) node zip/publish.mjs --go --pages');
+  for (const x of await readdir(io.dir)) { const k = x.match(/^live_add_([\w-]+)\.json$/)?.[1]; if (k && (await readBook(io, k)).state === 'done') io.log(`--add로 더한 ${k} 페이지는 그대로 공개돼 있음 — 내리려면 node zip/live.mjs --add ${k} --back`); }
   return !bad.length;
 }
 
+/* ---------- 지역 페이지 하나 더하기 ---------- */
+const MAX = 110e3, bookFile = (io, key) => join(io.dir, `live_add_${key}.json`), readBook = async (io, key) => JSON.parse(await readFile(bookFile(io, key), 'utf8').catch((e) => { if (e.code === 'ENOENT') return 'null'; throw e; }));
+// 매일 07:00 실행과 겹치는 시각에는 쓰지 않는다(zip/retire.mjs와 같은 시간)
+const paused = (io) => { const t = +(io.now?.() ?? kst()).slice(11, 16).replace(':', ''), on = t >= 650 && t < 830; if (on) io.log('06:50~08:30은 매일 실행과 겹쳐 하지 않음 — 그 뒤에 다시'); return on; };
+// 올릴 페이지 한 벌과 글 검사에서 걸린 것 전부
+async function buildAdd(key, today) {
+  if (!(key in await hubSlugs())) throw new Error(`zip/hubs/${key}.json이 없거나 slug가 없음`);
+  const hub = await import('./hub.mjs'), { d, cx, posts, html } = await hub.open(key, today), bad = hub.lint(cx, html, posts);
+  if (!bad.length) await innerPage(key, today, await published([key])).catch((e) => bad.push(e.message.split('\n')[0])); // 공개되지 않은 글로 가는 링크
+  return { page: { what: `지역 ${key}`, slug: d.slug, title: d.title, content: block(html), excerpt: d.description, template: INNER_TPL }, template: { slug: INNER_TPL, content: INNER_TEMPLATE }, bad };
+}
+// 올리면 안 되는 까닭과, 전에 이 도구가 만들어 둔 임시글(다시 쓴다)
+async function addStop(io, key, { page, template, bad }) {
+  const stop = bad.map((x) => `글 검사: ${x}`), book = await readBook(io, key), s = `slug=${encodeURIComponent(page.slug)}`, all = `${s}&status=publish,draft,private,future,pending&context=edit`;
+  const [pages, posts, media, tpl] = await Promise.all([io.wp(`pages?${all}`), io.wp(`posts?${all}`), io.wp(`media?${s}`), orNull(io.wp(`${TPL}${INNER_TPL}?context=edit`))]);
+  const old = pages.find((p) => p.id === book?.id) || null;
+  if (old?.status === 'publish') stop.push(`이미 공개된 페이지(${old.id}) — 내용은 HUBS_LIVE에 넣으면 매일 실행이 갱신한다`);
+  for (const [kind, l] of [['페이지', pages.filter((p) => p !== old)], ['글', posts], ['그림', media]]) for (const p of l) stop.push(`주소 /${page.slug}/가 이미 쓰이고 있음: ${kind} ${p.id}(${p.status})`);
+  if (!/[가-힣]/.test(page.slug)) stop.push('주소에 한글이 없음 — 티스토리 달력이 버린다');
+  if (!page.title || !page.excerpt) stop.push('제목이나 설명이 비어 있음');
+  if (Buffer.byteLength(page.content) > MAX) stop.push(`본문 ${kb(page.content)} — 한도 116KB에 가까움`);
+  if (tpl?.content.raw.trim() !== template.content.trim()) stop.push(`${INNER_TPL} 템플릿이 ${tpl ? '지금 스타일과 다름' : '사이트에 없음'} — node zip/site.mjs --go 먼저`);
+  return { stop, old };
+}
+const addTable = ({ page }, { stop, old }) => `${page.what} ${SITE}/${page.slug}/ ${old ? `(전에 만든 임시글 ${old.id}을 다시 씀)` : '(새로 만듦)'}\n  제목 「${page.title}」\n  설명 「${page.excerpt}」\n  본문 ${kb(page.content)}, 틀 ${page.template}\n${stop.length ? `막는 것:\n  ${stop.join('\n  ')}` : '막는 것 없음'}`;
+const toDraft = async (io, id) => { await save(io, `pages/${id}`, { status: 'draft' }); fail('다시 불러온 값', (await checkPage(io, id, { status: 'draft' }, false)).bad); if (!await io.purge()) throw new Error('임시글로는 돌렸지만 캐시를 비우지 못함 — node zip/site.mjs --purge'); };
+export async function addGo(io, key, plan) {
+  if (paused(io)) return false;
+  const { stop, old } = await addStop(io, key, plan);
+  if (stop.length) { io.log(`올리지 않음(바꾼 것 없음):\n  ${stop.join('\n  ')}`); return false; }
+  const { what, ...body } = plan.page, book = { key, slug: body.slug, id: old?.id ?? null, link: null }, keep = (state, x = {}) => writeFile(bookFile(io, key), JSON.stringify(Object.assign(book, x, { state, at: kst() }), null, 1));
+  let step = '장부 쓰기';
+  try {
+    await keep('making');
+    step = '임시글 저장'; await keep('making', { id: (await save(io, old ? `pages/${old.id}` : 'pages', { ...body, status: 'draft' })).id });
+    fail('저장된 값', (await checkPage(io, book.id, { ...body, status: 'draft' })).bad);
+    step = '공개'; await save(io, `pages/${book.id}`, { status: 'publish' });
+    const { p, bad } = await checkPage(io, book.id, { ...body, status: 'publish' }); fail('저장된 값', bad);
+    step = '캐시 비우기'; if (!await io.purge()) throw new Error('캐시를 비우지 못함');
+    step = '실제 주소 확인';
+    let s; for (let i = 0; i < 3; i++) { if (i) await sleep(io.wait ?? 3000); s = await checkShown(io, p.link, plan.page, plan.template, false).catch((e) => ({ bad: [e.message], seo: [] })); s.bad.push(...s.seo.filter((x) => x.startsWith('<title>'))); if (!s.bad.length) break; }
+    fail('화면', s.bad);
+    step = '장부 쓰기'; await keep('done', { link: p.link });
+    io.log(`✓ ${what} ${decodeURI(p.link)} (${p.id}) ${kb(body.content)}${s.seo.length ? ` · 확인할 것: ${s.seo.join(', ')}` : ' · 제목·설명·본문 맞음'}`);
+  } catch (e) {
+    io.log(`✗ ${step}에서 멈춤: ${e.message}`);
+    // 답을 못 받은 저장이 실제로는 됐을 수 있다. 쓰기 전에 그 주소가 비어 있었으므로 지금 있는 것은 이번에 만든 것이다
+    try {
+      const id = book.id ?? (await findPage(io, body.slug))?.id;
+      if (id) { await toDraft(io, id); await keep('failed', { id }); }
+      io.log(id ? `임시글로 돌려놓음(${id}). 고친 뒤 같은 명령을 다시 하면 이 임시글을 쓴다` : '만들어진 페이지 없음(바꾼 것 없음)');
+    } catch (e2) { io.log(`✗ 임시글로 돌려놓지 못함: ${e2.message}\n다시: node zip/live.mjs --add ${key} --back`); }
+    return false;
+  }
+  io.log(`남은 일(사람이):\n  1. zip/front.mjs HUBS_LIVE에 '${key}' 추가(넣어야 매일 07:00에 갱신된다)\n  2. node zip/publish.mjs --go --pages(첫 화면과 전국 결과가 새 페이지로 이어진다)\n  3. zip/retire_map.json regions.${key}.page에 "/${body.slug}/"\n내리려면: HUBS_LIVE에서 뺀 뒤 node zip/live.mjs --add ${key} --back`);
+  return true;
+}
+export async function addBack(io, key, slug) {
+  if (paused(io)) return false;
+  if ((io.live ?? HUBS_LIVE).includes(key)) { io.log(`내리지 않음: zip/front.mjs HUBS_LIVE에 '${key}'가 있음 — 매일 07:00 실행이 갱신하는 페이지라 먼저 목록에서 뺀다`); return false; }
+  const moved = Object.values(await (io.retired ?? loadRetired)()).filter((x) => x.region === key).length;
+  if (moved) { io.log(`내리지 않음: 옛 글 ${moved}편의 주소가 이 페이지로 넘어오고 있음 — 먼저 node zip/retire.mjs --region ${key} --undo`); return false; }
+  const book = await readBook(io, key), now = book?.id ? await orNull(io.wp(`pages/${book.id}?context=edit`)) : slug ? await findPage(io, slug) : null;
+  if (!now || (!book?.id && now.template !== INNER_TPL)) { io.log(`내릴 페이지를 찾지 못함: ${key}`); return false; }
+  try {
+    await toDraft(io, now.id);
+    const { status, text } = await io.get(`${now.link}?az=${Date.now()}`); if (status === 200 && /class="[^"]*\baz-hub\b/.test(text)) throw new Error('주소에 아직 그 페이지가 보임');
+    await writeFile(bookFile(io, key), JSON.stringify({ key, slug: slug ?? book.slug, id: now.id, link: null, state: 'back', at: kst() }, null, 1));
+  } catch (e) { io.log(`✗ ${e.message} — 같은 명령을 다시`); return false; }
+  io.log(`✓ 임시글로 내림(${now.id}). 이어서 바로 node zip/publish.mjs --go --pages — 그 전까지 첫 화면과 전국 결과의 링크가 없는 주소로 간다. zip/retire_map.json regions.${key}.page는 null로`);
+  return true;
+}
+export async function runAdd(key, mode, io = realIo, today = kst().slice(0, 10)) {
+  if (mode === '--back') return addBack(io, key, (await hubSlugs())[key]);
+  if (mode === '--draft') return draft(io, today, [key]);
+  if (mode === '--go') { if (paused(io)) return false; await refreshOnce(today); }
+  const plan = await buildAdd(key, today);
+  if (mode === '--go') return addGo(io, key, plan);
+  io.log(`읽기만 했습니다.\n${addTable(plan, await addStop(io, key, plan))}`);
+  return true;
+}
+
 /* ---------- 비공개 초안 ---------- */
-async function draft(io, today) {
-  const site = await published(), keys = Object.keys(await hubSlugs()), all = ['results', ...keys], made = [];
-  for (const k of all) { const o = await innerPage(k, today, site), slug = `rebuild-test-${k}`, old = await findPage(io, slug); if (old && !['draft', 'private'].includes(old.status)) throw new Error(`${slug} 페이지가 ${old.status} 상태 — 임시 페이지에만 쓴다`); made.push({ old, want: { slug, title: `(시험) ${o.title}`, content: o.html, excerpt: o.description, template: TEST_TPL, status: old?.status || 'draft' } }); }
+async function draft(io, today, only) {
+  const site = await published(), list = [];
+  for (const k of only || ['results', ...Object.keys(await hubSlugs())]) list.push([k, await innerPage(k, today, site)]);
+  return saveDrafts(io, list);
+}
+async function saveDrafts(io, list) {
+  const made = [];
+  for (const [k, o] of list) { const slug = `rebuild-test-${k}`, old = await findPage(io, slug); if (old && !['draft', 'private'].includes(old.status)) throw new Error(`${slug} 페이지가 ${old.status} 상태 — 임시 페이지에만 쓴다`); made.push({ old, want: { slug, title: `(시험) ${o.title}`, content: o.html, excerpt: o.description, template: TEST_TPL, status: old?.status || 'draft' } }); }
   const t = { slug: TEST_TPL, title: '안쪽 페이지 시험', content: INNER_TEMPLATE };
   await putTemplate(io, t, !!await orNull(io.wp(`${TPL}${TEST_TPL}?context=edit`)));
   let ok = (await io.wp(`${TPL}${TEST_TPL}?context=edit`)).content.raw.trim() === INNER_TEMPLATE.trim();
@@ -163,7 +256,7 @@ async function draft(io, today) {
 /* ---------- 점검 ---------- */
 // 만든 워드프레스: 쓰기를 세고, 정한 번째 쓰기에서 끊는다(before면 저장되기 전에, 아니면 저장된 뒤에)
 async function fakeSite({ css, results }) {
-  const { mkdtemp } = await import('node:fs/promises'), { tmpdir } = await import('node:os'), st = { pages: [], tpl: {}, header: '<p>옛 머리</p>', writes: 0, purged: 0, failAt: 0, before: true, spoil: null };
+  const { mkdtemp } = await import('node:fs/promises'), { tmpdir } = await import('node:os'), st = { pages: [], tpl: {}, header: '<p>옛 머리</p>', writes: 0, purged: 0, failAt: 0, before: true, spoil: null, posts: [], media: [], down: null };
   const page = (id, slug, status, title, content, template = '') => st.pages.push({ id, slug, status, title, content, excerpt: '', template });
   page(146, FRONT_PAGE.slug, 'publish', FRONT_PAGE.title, '<p>옛 첫 화면</p>'); page(1817, 'results', 'publish', '청약 결과 모음', results); page(2, 'method', 'publish', '비교 기준', '<p>기준</p>');
   const raw = (x) => ({ raw: x, rendered: x.replace(/<!--[\s\S]*?-->/g, '') }), link = (p) => (p.id === 146 ? `${SITE}/` : `${SITE}/${encodeURIComponent(p.slug).toLowerCase()}/`), view = (p) => ({ ...p, slug: encodeURIComponent(p.slug).toLowerCase(), link: link(p), title: raw(p.title), content: raw(st.spoil === p.slug ? p.content.replace('</td>', '') : p.content), excerpt: raw(p.excerpt) });
@@ -180,11 +273,12 @@ async function fakeSite({ css, results }) {
     if (path === 'templates') { st.tpl[body.slug] = body.content; return after({}); }
     if (path.startsWith(TPL)) { const s = path.slice(TPL.length).split('?')[0]; if (!(s in st.tpl)) miss(); if (method === 'POST') st.tpl[s] = body.content; return after({ content: raw(st.tpl[s]) }); }
     if ((m = path.match(/^pages\?slug=([^&]+)/))) return st.pages.filter((p) => p.slug === decodeURIComponent(m[1])).map(view);
+    if ((m = path.match(/^(posts|media)\?slug=([^&]+)/))) return st[m[1]].filter((p) => p.slug === decodeURIComponent(m[2]));
     if (path === 'pages') { const p = { id: 3000 + st.pages.length, excerpt: '', template: '', ...body }; st.pages.push(p); return after(view(p)); }
     if ((m = path.match(/^pages\/(\d+)/))) { const p = st.pages.find((x) => x.id === +m[1]) || miss(); if (method === 'POST') { if (body.template && !(body.template in st.tpl)) throw new Error('HTTP 400 없는 템플릿'); Object.assign(p, body); } return after(view(p)); }
     return miss();
   };
-  const get = async (url) => { const p = st.pages.find((x) => x.status === 'publish' && link(x) === url.split('?')[0]); return p ? { status: 200, text: `<title>${p.title} - 우리의 집</title><meta name="description" content="${p.excerpt}"/>${p.template ? st.tpl[p.template].split('<main')[0] : st.header}<main class="m">${view(p).content.rendered}</main>` } : { status: 404, text: '' }; };
+  const get = async (url) => { const p = st.pages.find((x) => x.status === 'publish' && link(x) === url.split('?')[0]); return p && p.slug !== st.down ? { status: 200, text: `<title>${p.title} - 우리의 집</title><meta name="description" content="${p.excerpt}"/>${p.template ? st.tpl[p.template].split('<main')[0] : st.header}<main class="m">${view(p).content.rendered}</main>` } : { status: 404, text: '' }; };
   const dir = await mkdtemp(join(tmpdir(), 'live-')), lines = [];
   return { st, lines, io: { wp, get, dir, wait: 0, log: (x) => lines.push(x), purge: async () => { st.purged++; return st.purged !== st.purgeFail; } } };
 }
@@ -219,7 +313,35 @@ async function selfCheck() {
     const top = await start(); top.st.header = plan.header; assert.equal(await go(top.io, plan), false); assert.ok(top.st.writes === 0 && top.lines[0].includes('안쪽 머리가 이미'));
     const old = await fakeSite({ css: `${css} `, results }); dirs.push(old.io.dir); assert.equal(await go(old.io, plan), false); assert.equal(old.st.writes, 0);
     assert.equal(diff('<p>가 - 나 "다"</p>', '<p>가 &#8211; 나 &#8220;다&#8221;</p>').length, 0); assert.equal(diff('<tr><td>1<tr><td>2', '<tr><td>1').length, 3);
+    // 지역 하나 더하기: 새 화면이 이미 올라간 사이트에서
+    const slug = '나-청약', tpl = plan.templates[0], more = (x = {}) => ({ page: { what: '지역 b', slug, title: '나 청약', content: body('az-inn az-rg az-hub'), excerpt: '나 설명', template: INNER_TPL }, template: tpl, bad: [], ...x }), mine = (st) => st.pages.filter((p) => p.slug === slug), rest = (st) => JSON.stringify([st.pages.filter((p) => p.slug !== slug), st.tpl, st.header]);
+    const ready = async (x = {}) => { const f = await start(); f.st.tpl[INNER_TPL] = tpl.content; Object.assign(f.st, x); Object.assign(f.io, { now: () => '2026-12-25T10:00:00', live: ['a'], retired: async () => ({}) }); return f; }, book = (f) => readBook(f.io, 'b');
+    const g = await ready(), g0 = rest(g.st);
+    assert.ok(await addGo(g.io, 'b', more()), g.lines.join('\n')); assert.deepEqual([g.st.writes, g.st.purged, rest(g.st) === g0], [2, 1, true]); // 다른 페이지·틀·머리는 그대로
+    assert.deepEqual(mine(g.st).map((p) => [p.status, p.template, p.excerpt]), [['publish', INNER_TPL, '나 설명']]); assert.deepEqual([(await book(g)).state, (await book(g)).id], ['done', mine(g.st)[0].id]); assert.ok(g.lines[0].includes('제목·설명·본문 맞음') && g.lines[1].includes("HUBS_LIVE에 'b'") && g.lines[1].includes('/나-청약/'));
+    assert.equal(await addGo(g.io, 'b', more()), false); assert.ok(g.st.writes === 2 && g.lines.at(-1).includes('이미 공개된 페이지'));
+    // 내리기: HUBS_LIVE에 있거나 합친 옛 글이 있으면 거절. 내린 뒤 다시 올리면 그 임시글을 쓴다
+    g.io.live = ['a', 'b']; assert.equal(await addBack(g.io, 'b', slug), false); assert.ok(g.lines.at(-1).includes('HUBS_LIVE')); g.io.live = ['a'];
+    g.io.retired = async () => ({ 'deep-1': { region: 'b' } }); assert.equal(await addBack(g.io, 'b', slug), false); assert.ok(g.lines.at(-1).includes('옛 글 1편')); g.io.retired = async () => ({}); assert.equal(g.st.writes, 2);
+    assert.ok(await addBack(g.io, 'b', slug), g.lines.at(-1)); assert.deepEqual([mine(g.st)[0].status, (await book(g)).state, rest(g.st) === g0], ['draft', 'back', true]);
+    assert.ok(await addGo(g.io, 'b', more())); assert.deepEqual(mine(g.st).map((p) => p.status), ['publish']);
+    // 막히는 경우에는 하나도 쓰지 않는다: 주소가 이미 있음(페이지·글·그림), 글 검사에 걸림, 틀이 다르거나 없음, 본문이 큼, 매일 실행 시간
+    const taken = { id: 9, slug, status: 'draft' }, stops = [[{ posts: [taken] }, {}, '글 9(draft)'], [{ media: [taken] }, {}, '그림 9(draft)'], [{}, { bad: ['근거가 없는 숫자 7'] }, '글 검사: 근거가 없는 숫자 7'], [{ tpl: {} }, {}, '사이트에 없음'], [{ tpl: { [INNER_TPL]: '옛 틀' } }, {}, '지금 스타일과 다름'], [{}, { page: { ...more().page, content: 'x'.repeat(111e3) } }, '한도']];
+    for (const [st, x, why] of stops) { const f = await ready(st); assert.equal(await addGo(f.io, 'b', more(x)), false); assert.ok(f.st.writes === 0 && f.lines.at(-1).includes(why), f.lines.at(-1)); }
+    const page = await ready(); page.st.pages.push({ ...taken, title: '남의 글', content: '', excerpt: '', template: '' }); assert.equal(await addGo(page.io, 'b', more()), false); assert.ok(page.st.writes === 0 && page.lines.at(-1).includes('페이지 9(draft)')); assert.equal(await addBack(page.io, 'b', slug), false); assert.equal(page.st.writes, 0); // 남이 만든 임시글은 쓰지도 내리지도 않는다
+    for (const [t, ok] of [['06:49', true], ['06:50', false], ['08:29', false], ['08:30', true]]) { const f = await ready(); f.io.now = () => `2026-12-25T${t}:00`; assert.equal(await addGo(f.io, 'b', more()), ok, t); assert.equal(f.st.writes, ok ? 2 : 0); if (ok) f.io.now = () => '2026-12-25T07:10:00'; assert.equal(await addBack(f.io, 'b', slug), false); assert.equal(mine(f.st).length, ok ? 1 : 0); }
+    // 쓰기가 어디서 끊겨도, 저장본이나 실제 주소가 이상해도, 캐시를 못 비워도 공개된 채로 남지 않는다. 고친 뒤 다시 하면 같은 임시글로 올라간다
+    for (const x of [{ failAt: 1, before: true }, { failAt: 1, before: false }, { failAt: 2, before: true }, { failAt: 2, before: false }, { spoil: slug }, { down: slug }, { purgeFail: 1 }]) {
+      const f = await ready(x), was = rest(f.st), why = JSON.stringify(x); assert.equal(await addGo(f.io, 'b', more()), false, why);
+      assert.ok(mine(f.st).every((p) => p.status === 'draft') && mine(f.st).length === (x.before && x.failAt === 1 ? 0 : 1) && rest(f.st) === was && f.lines.at(-1).includes(mine(f.st).length ? '임시글로 돌려놓음' : '만들어진 페이지 없음'), `${why} ${f.lines.join('\n')}`);
+      Object.assign(f.st, { failAt: 0, spoil: null, down: null, purgeFail: 0 }); assert.ok(await addGo(f.io, 'b', more()), `${why} ${f.lines.at(-1)}`); assert.deepEqual(mine(f.st).map((p) => p.status), ['publish'], why);
+    }
+    // 돌려놓기까지 실패하면 되돌리는 명령을 알려 준다
+    const h = await ready({ down: slug, purgeFail: 2 }); assert.equal(await addGo(h.io, 'b', more()), false); assert.ok(h.lines.at(-1).includes('--add b --back')); assert.ok(await addBack(h.io, 'b', slug));
+    // 비공개 확인 페이지는 시험 주소에만
+    const r = await ready(), o = { title: '나 청약', html: body('az-inn az-hub'), description: '나 설명' }; assert.ok(await saveDrafts(r.io, [['b', o]])); assert.deepEqual(r.st.pages.at(-1), { id: 3003, excerpt: '나 설명', template: TEST_TPL, slug: 'rebuild-test-b', title: '(시험) 나 청약', content: o.html, status: 'draft' }); r.st.pages.at(-1).status = 'publish'; await assert.rejects(saveDrafts(r.io, [['b', o]]), /임시 페이지에만/);
     console.log('live 점검 통과: 올리기·되돌리기, 쓰기 6번을 저장 전·후로 끊은 12경우, 칸이 사라진 화면, 캐시 실패, 되돌리기 중 실패, 막아야 할 경우 4가지');
+    console.log('live --add 점검 통과: 더하기·내리기·다시 더하기, 막아야 할 경우 7가지, 시간대 거절, 도중에 끊긴 7경우, 돌려놓기 실패, 비공개 확인 페이지');
   } finally { for (const d of dirs) await rm(d, { recursive: true, force: true }); }
 }
 
@@ -243,7 +365,8 @@ export async function run(mode, io = realIo, today = kst().slice(0, 10)) {
 }
 async function main() {
   const a = process.argv.slice(2), mode = a.find((x) => ['--plan', '--draft', '--go', '--back', '--check'].includes(x));
-  if (!mode || a.length > 1) { console.log('node zip/live.mjs --plan | --draft | --go | --back | --check'); process.exitCode = a.length ? 1 : 0; return; }
+  if (a[0] === '--add' && /^\w[\w-]*$/.test(a[1] || '') && (a.length === 2 || (a.length === 3 && ['--draft', '--go', '--back'].includes(a[2])))) { if (!await runAdd(a[1], a[2])) process.exitCode = 1; return; }
+  if (!mode || a.length > 1) { console.log('node zip/live.mjs --plan | --draft | --go | --back | --check | --add <키> [--draft | --go | --back]'); process.exitCode = a.length ? 1 : 0; return; }
   if (mode === '--check') return selfCheck();
   if (!await run(mode)) process.exitCode = 1;
 }
