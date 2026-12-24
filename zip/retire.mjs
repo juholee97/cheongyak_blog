@@ -39,6 +39,7 @@ const real = {
   say: (s) => console.log(s),
   wp: async (...a) => (await import('./wp.mjs')).wp(...a),
   purge: async () => (await import('./site.mjs')).purge(),
+  groups: async (region) => Object.values((await (await import('./hub.mjs')).open(region)).cx.G).flat().map((x) => x.no), // 식으로 적은 묶음은 지역 페이지를 만드는 코드로 계산한다
   allow: async () => {
     const { env } = await import('./wp.mjs'), [url, user, pass] = [await env('WP_URL'), await env('WP_USER'), await env('WP_APP_PASSWORD')];
     if (!url?.startsWith('https://') || !user || !pass) throw new Error('.env에 WP_URL(https)·WP_USER·WP_APP_PASSWORD 필요');
@@ -84,7 +85,10 @@ export function tool(io) {
     else if (!body) stop.push('페이지에 지역 본문(az-hub)이 없음');
     else {
       if (robotsOf(v.html) === 'noindex') stop.push('페이지가 검색 제외(noindex)');
-      const h = await json(`zip/hubs/${region}.json`), covers = h && new Set(Object.values(h.groups || {}).flat());
+      const h = await json(`zip/hubs/${region}.json`), sets = Object.values(h?.groups || {});
+      // 다루는 공고: 묶음에 든 것과 글의 식이 직접 부르는 번호 r('…')(예: 표에는 없고 문장에만 나오는 무순위)
+      const made = sets.some((g) => typeof g === 'string') ? await io.groups(region).catch((e) => { stop.push(`지역 페이지 묶음을 계산하지 못함: ${e.message}`); return []; }) : [];
+      const covers = h && new Set([...sets.filter(Array.isArray).flat(), ...made, ...[...JSON.stringify(h).matchAll(/\br\('(\d+)'\)/g)].map((m) => m[1])]);
       for (const p of rows) {
         const no = missing(body, p.mention);
         if (no.length) add(p.key, `지역 페이지에 이름이 없음: ${no.join(', ')}`);
@@ -260,6 +264,7 @@ async function selfCheck() {
       root, now: () => new Date(w.clock), sleep: async () => {}, say: (s) => w.log.push(s),
       allow: async () => { if (w.module === null) throw new Error('HTTP 503'); return w.module ? 'POST' : ''; },
       purge: async () => { if (w.purgeWorks) w.cache.clear(); return true; },
+      groups: async () => { if (!w.made) throw new Error('계산 안 됨'); return w.made; },
       get: async (url) => {
         const [u, q] = url.split('?'), path = decodeURIComponent(u.slice(SITE.length)), slug = slugOf(path);
         if (!q && w.cache.has(path)) return clone(w.cache.get(path));
@@ -296,7 +301,7 @@ async function selfCheck() {
   // 막히는 경우: 하나라도 걸리면 쓰기가 하나도 없다
   for (const [name, o, region, want] of [
     ['페이지 주소 없음', {}, 'busan', /주소가 정해지지 않음/], ['페이지가 공개 전', { pageStatus: 'draft' }, 'siheung', /공개 전/], ['모듈 꺼짐', { module: false }, 'siheung', /꺼져 있음/], ['Auto Post Redirect', { autoRedirect: true }, 'siheung', /옛 주소 넘김이 안 됨/],
-    ['단지 이름 없음', { html: page.replace('더샵 트리센트', '') }, 'siheung', /deep-1: 지역 페이지에 이름이 없음: 더샵 트리센트/], ['지역 자료에 없는 공고', { hubs: { groups: { 가: ['1'] } } }, 'siheung', /apt-2: 지역 페이지 자료.*: 2/], ['검색 제외 페이지', { html: `<meta name="robots" content="noindex">${page}` }, 'siheung', /noindex/],
+    ['단지 이름 없음', { html: page.replace('더샵 트리센트', '') }, 'siheung', /deep-1: 지역 페이지에 이름이 없음: 더샵 트리센트/], ['지역 자료에 없는 공고', { hubs: { groups: { 가: ['1'] } } }, 'siheung', /apt-2: 지역 페이지 자료.*: 2/], ['식으로 적은 묶음에도 없는 공고', { hubs: { groups: { 가: 'RATED' } }, made: ['1'] }, 'siheung', /apt-2: 지역 페이지 자료.*: 2/], ['묶음 계산 실패', { hubs: { groups: { 가: 'RATED' } } }, 'siheung', /묶음을 계산하지 못함: 계산 안 됨/], ['검색 제외 페이지', { html: `<meta name="robots" content="noindex">${page}` }, 'siheung', /noindex/],
     ['내릴 글로 링크', { html: page.replace('href="#"', `href="${SITE}/apt-2/"`) }, 'siheung', /apt-2: 지역 페이지가 이 글로 링크함/], ['지역 본문이 아님', { html: '<p>거모지구</p>' }, 'siheung', /az-hub/],
   ]) { const w = await world(o); assert.equal(await w.t.go(region), 3, name); assert.match(w.log.join('\n'), want, name); assert.deepEqual([w.writes, await w.book()], [[], {}], name); }
   { const w = await world({ clock: '2026-12-24T07:05:00Z' }); assert.equal(await w.t.go('siheung'), 4); assert.equal(await w.t.undo('siheung'), 4); assert.equal(w.writes.length, 0); }
@@ -319,6 +324,7 @@ async function selfCheck() {
     assert.deepEqual([w.posts, w.rules, await w.book()], [w.before, [], {}]);
     assert.deepEqual([await w.at('/deep-1/'), await w.at('/apt-2/')], [`${SITE}/더샵-트리센트-분양/`, 200]);
   }
+  { const w = await world({ map: two, hubs: { groups: { 가: 'RATED' }, vals: { 건: "r('2').units" } }, made: ['1'] }); assert.equal(await w.t.go('siheung'), 0, w.log.join('\n')); assert.deepEqual(Object.keys(await w.book()), ['deep-1', 'apt-2']); } // 식으로 적은 묶음과 문장의 식이 부르는 번호
   { // 넘김이 거절되면 3번 만에 멈추고 글은 그대로(네 번째는 손대지 않음)
     const w = await world({ refuse: true, module: null });
     w.module = null;
