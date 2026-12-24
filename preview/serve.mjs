@@ -1,5 +1,5 @@
 // 티스토리 치환자를 샘플 값으로 채워 skin/을 로컬에서 미리 본다.
-// node preview/serve.mjs [--open]   → http://localhost:5178/ (홈) · /post (글) · /category (목록)
+// node preview/serve.mjs [--open]   → http://localhost:5178/ (홈) · /post (글) · /category (목록) · /post-sample·/post-weekly·/post-notice (글 화면 표본)
 // node preview/serve.mjs --check    → 렌더·문법·수집기 매핑 자동 점검
 import { createServer } from 'node:http';
 import { readFile, access } from 'node:fs/promises';
@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { draftOf, IMG_RE } from '../posts/weekly.mjs';
 import { checkDraft } from '../posts/check.mjs';
 import { buildRules } from '../rules/build.mjs';
+import { SAMPLE, SAMPLE_NOTIP, NOTICE, TISTORY_CSS, wrap } from './post.sample.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const SKIN = join(ROOT, 'skin');
@@ -43,7 +44,8 @@ const POPULAR = ['청약 가점 계산법 총정리 (2026 최신)', '특별공�
 const TAGS = ['청약가점', '특별공급', '무순위', '분양가상한제', '신혼부부', '생애최초', '서울분양', '경기분양'];
 
 // calc2.js 계산기 글(미리보기 주소 → [drafts 파일, 계산기])
-const CALC2 = { '/calc-equity': ['guide_equity-share', 'equity'], '/calc-wolse': ['guide_wolse-tax-credit', 'wolse'] };
+// /post-calc: 저장소만으로 도는 계산기 글(본문은 post.sample.mjs)
+const CALC2 = { '/post-calc': [null, 'equity'], '/calc-equity': ['guide_equity-share', 'equity'], '/calc-wolse': ['guide_wolse-tax-credit', 'wolse'] };
 const group = (html, name, fn) => html.replace(new RegExp(`<s_${name}>([\\s\\S]*?)</s_${name}>`, 'g'), (_, inner) => fn(inner));
 const fill = (html, vals) => html.replace(/\[##_([\w-]+)_##\]/g, (m, k) => (k in vals ? vals[k] : m));
 
@@ -74,18 +76,21 @@ export async function render(page, post = POSTS[0]) {
     return '';
   });
   for (const g of ['rp_count', 'sidebar', 'sidebar_element']) html = group(html, g, keep);
-  for (const g of ['notice_rep', 'guest', 'tag', 'ad_div', 'tag_label']) html = group(html, g, drop);
+  html = group(html, 'notice_rep', page === 'notice' ? (inner) => fill(group(inner, 'permalink_article_rep', keep), { notice_rep_title: post.title, notice_rep_date: post.date + ' 09:00', notice_rep_desc: post.desc }) : drop);
+  html = group(html, 'tag_label', page === 'post' && post.tags ? (inner) => fill(inner, { tag_label_rep: post.tags.map((t) => `<a href="#" rel="tag">${t}</a>`).join(', ') }) : drop);
+  for (const g of ['guest', 'tag', 'ad_div']) html = group(html, g, drop);
   html = group(html, 'paging', (inner) => group(inner, 'paging_rep', (rep) => [1, 2, 3, 4].map((n) => fill(rep, { paging_rep_link: 'href="#"', paging_rep_link_num: n === 1 ? '<span class="selected">1</span>' : n })).join('')));
   html = group(html, 'rctps_popular_rep', (rep) => POPULAR.map((t) => fill(rep, { rctps_rep_link: '/post', rctps_rep_title: t })).join(''));
   html = group(html, 'random_tags', (rep) => TAGS.map((t) => fill(rep, { tag_link: '#', tag_name: t })).join(''));
   html = fill(html, {
     page_title: 'aulee의 청약달력', title: 'aulee의 청약달력', desc: '우리의 청약 일정, 매일 아침 갱신', blog_link: '/', rss_url: '/rss',
-    body_id: { index: 'tt-body-index', post: 'tt-body-page', category: 'tt-body-category' }[page],
+    body_id: { index: 'tt-body-index', post: 'tt-body-page', notice: 'tt-body-page', category: 'tt-body-category' }[page],
     blog_menu: MENU_HTML, category_list: CATEGORY_HTML, comment_group: '<p class="empty">(댓글 영역)</p>',
     'var_schedule-url': '/schedule.json', prev_page: 'href="#"', next_page: 'href="#"', no_more_prev: 'no-more-prev', no_more_next: '',
   });
   html = html.replace(/\[##_[\w-]+_##\]/g, ''); // 광고 등 나머지는 빈 값
   html = html.replace("window.CHEONGYAK_SCHEDULE_URL = '/schedule.json';", "window.CHEONGYAK_SCHEDULE_URL = '/schedule.json'; window.CY_CALC_PAGE = '/calc'; window.CY2_PAGES = " + JSON.stringify(Object.fromEntries(Object.entries(CALC2).map(([p, [, k]]) => [p, k]))) + ';'); // 계산기 페이지 주소(미리보기)
+  if (page === 'post' || page === 'notice') html = html.replace('<link rel="stylesheet" href="./style.css">', (m) => TISTORY_CSS + m);
   html = html.replace(/(href|src)="\.\//g, '$1="/'); // 티스토리처럼 스킨 파일은 절대 경로로(/category/... 아래에서도 열리게)
   const leftover = [...html.matchAll(/<\/?s_\w+>|\[##_/g)].map((m) => m[0]);
   return { html, unknown: [...unknown], leftover };
@@ -102,20 +107,22 @@ const TYPES = { '.png': 'image/png', '.css': 'text/css; charset=utf-8', '.js': '
 async function check() {
   let ok = true;
   const fail = (msg) => { ok = false; console.log('  ✗ ' + msg); };
-  for (const page of ['index', 'post', 'category']) {
+  for (const page of ['index', 'post', 'category', 'notice']) {
     const r = await render(page);
     if (r.unknown.length) fail(`${page}: 문서에 없는 치환자 ${r.unknown.join(', ')}`);
     if (r.leftover.length) fail(`${page}: 남은 치환자 ${[...new Set(r.leftover)].join(', ')}`);
-    if (!r.html.includes(`id="tt-body-${page === 'post' ? 'page' : page}"`)) fail(`${page}: body id`);
+    if (!r.html.includes(`id="tt-body-${page === 'post' || page === 'notice' ? 'page' : page}"`)) fail(`${page}: body id`);
     if (page === 'index' && (r.html.match(/class="card"/g) || []).length !== POSTS.length) fail('index: 글 카드 수');
-    if (page === 'post' && !r.html.includes('class="post"')) fail('post: 본문 없음');
+    if ((page === 'post' || page === 'notice') && !/class="post"[\s\S]*<script src="\/images\/post\.js">/.test(r.html)) fail(`${page}: 본문 또는 본문 뒤 post.js 없음`);
+    if ((page === 'index' || page === 'category') && r.html.includes('/images/post.js"')) fail(`${page}: 글이 아닌데 post.js를 부름`);
     console.log(`  ${page} 렌더 확인`);
   }
-  for (const js of ['calendar.js', 'calc.js', 'calc2.js', 'todo.js']) try { execFileSync(process.execPath, ['--check', join(SKIN, 'images', js)]); console.log(`  ${js} 문법 확인`); } catch (e) { fail(`${js} 문법 오류\n` + e.stderr); }
+  for (const js of ['calendar.js', 'calc.js', 'calc2.js', 'todo.js', 'post.js']) try { execFileSync(process.execPath, ['--check', join(SKIN, 'images', js)]); console.log(`  ${js} 문법 확인`); } catch (e) { fail(`${js} 문법 오류\n` + e.stderr); }
   try { execFileSync(process.execPath, [join(ROOT, 'rules', 'check.mjs')], { stdio: 'inherit' }); } catch { fail('rules/check.mjs 실패'); }
   try { execFileSync(process.execPath, [join(ROOT, 'preview', 'calc_ui.check.mjs')], { stdio: 'inherit' }); } catch { fail('preview/calc_ui.check.mjs 실패'); }
   try { execFileSync(process.execPath, [join(ROOT, 'preview', 'calc2.check.mjs')], { stdio: 'inherit' }); } catch { fail('preview/calc2.check.mjs 실패'); }
   try { execFileSync(process.execPath, [join(ROOT, 'preview', 'todo.check.mjs')], { stdio: 'inherit' }); } catch { fail('preview/todo.check.mjs 실패'); }
+  try { execFileSync(process.execPath, [join(ROOT, 'preview', 'post.check.mjs')], { stdio: 'inherit' }); } catch { fail('preview/post.check.mjs 실패'); }
   try { execFileSync(process.execPath, [join(ROOT, 'crawler', 'check.mjs')], { stdio: 'inherit' }); } catch { fail('crawler/check.mjs 실패'); }
   try { execFileSync(process.execPath, [join(ROOT, 'posts', 'map.check.mjs')], { stdio: 'inherit' }); } catch { fail('posts/map.check.mjs 실패'); }
   try { execFileSync(process.execPath, [join(ROOT, 'posts', 'nearby.check.mjs')], { stdio: 'inherit' }); } catch { fail('posts/nearby.check.mjs 실패'); }
@@ -147,7 +154,7 @@ if (process.argv.includes('--check')) {
         const d = JSON.parse(await readFile(join(ROOT, 'drafts', dm[1] + '.json'), 'utf8'));
         const files = Object.fromEntries((d.images || []).map((i) => [i.key, i]));
         const desc = d.html.replace(IMG_RE, (m, k) => (files[k] ? `<p><img src="/${files[k].file}" alt="${files[k].alt}" style="max-width:100%;height:auto"></p>` : m));
-        const { html } = await render('post', { cat: d.category, title: d.title, date: '[발행일]', rp: 0, link: '#', summary: '', thumb: '', desc });
+        const { html } = await render('post', { cat: d.category, title: d.title, date: '[발행일]', rp: 0, link: '#', summary: '', thumb: '', desc: wrap(desc, { cat: d.category }) });
         res.writeHead(200, { 'content-type': TYPES['.html'] });
         return res.end(html);
       }
@@ -155,17 +162,27 @@ if (process.argv.includes('--check')) {
       if (path === '/calc' || path === '/post-analysis') {
         const d = path === '/calc' ? JSON.parse(await readFile(join(ROOT, 'drafts', 'guide_loan-calculator.json'), 'utf8').catch(() => '{}')) : null;
         const post = path === '/calc'
-          ? { cat: '대출·정책', title: d?.title || '정책대출 확인(계산기 페이지)', date: '[발행일]', rp: 0, link: '/calc', summary: '', thumb: '', desc: d?.html?.replace(IMG_RE, '') || '<p>(계산기 페이지 본문)</p>' }
+          ? { cat: '대출·정책', title: d?.title || '정책대출 확인(계산기 페이지)', date: '[발행일]', rp: 0, link: '/calc', summary: '', thumb: '', desc: wrap(d?.html?.replace(IMG_RE, '') || '<p>(계산기 페이지 본문)</p>') }
           : { cat: '분양분석', title: '청라 아크원 푸르지오 분양가·청약 분석', date: '2026. 10. 28.', rp: 0, link: '/post-analysis', summary: '', thumb: '', desc: '<p>분석 본문 예시</p><p><a href="https://www.applyhome.co.kr/ai/aia/selectAPTLttotPblancDetail.do?houseManageNo=2026000496&amp;pblancNo=2026000496">청약홈 공고</a></p>' };
         const { html } = await render('post', post);
         res.writeHead(200, { 'content-type': TYPES['.html'] });
         return res.end(html);
       }
       if (CALC2[path]) {
-        const d = JSON.parse(await readFile(join(ROOT, 'drafts', CALC2[path][0] + '.json'), 'utf8').catch(() => '{}'));
-        const { html } = await render('post', { cat: d.category || '청약가이드', title: d.title || `(${CALC2[path][0]} 초안 없음)`, date: '[발행일]', rp: 0, link: path, summary: '', thumb: '', desc: d.html?.replace(IMG_RE, '') || '<p>(계산기 글 본문)</p>' });
+        const d = CALC2[path][0] ? JSON.parse(await readFile(join(ROOT, 'drafts', CALC2[path][0] + '.json'), 'utf8').catch(() => '{}')) : { title: '계산기 글 표본', html: SAMPLE };
+        const { html } = await render('post', { cat: d.category || '청약가이드', title: d.title || `(${CALC2[path][0]} 초안 없음)`, date: '[발행일]', rp: 0, link: path, summary: '', thumb: '', desc: wrap(d.html?.replace(IMG_RE, '') || '<p>(계산기 글 본문)</p>') });
         res.writeHead(200, { 'content-type': TYPES['.html'] });
         return res.end(html);
+      }
+      // 글 화면 표본(post.sample.mjs, 점검 post.check.mjs): 표본 글 · 한 줄 팁 없는 글 · 주간 글 · 공지. ?js=0이면 post.js를 빼고 그린다
+      const kind = /^\/post-(sample|notip|weekly|notice)$/.exec(path)?.[1];
+      if (kind) {
+        const w = kind === 'weekly' ? draftOf(JSON.parse(await readFile(join(ROOT, 'preview', 'sample-schedule.json'), 'utf8')), '2026-10-19', ['이번 주 일정 요약입니다.']) : null;
+        const cat = kind === 'weekly' ? '청약일정' : '청약가이드', title = { sample: '신혼부부 특별공급 소득 기준표(2026년) — 맞벌이·외벌이 우선·일반 금액 정리', notip: '한 줄 팁이 없는 글(2026년) — 도입부터 시작', weekly: w?.title, notice: '블로그 화면이 바뀌었어요' }[kind];
+        const desc = wrap({ sample: SAMPLE, notip: SAMPLE_NOTIP, weekly: w?.html.replace(IMG_RE, ''), notice: NOTICE }[kind], kind === 'notice' ? {} : { cat });
+        const { html } = await render(kind === 'notice' ? 'notice' : 'post', { cat, title, date: '2026. 12. 24.', rp: 0, link: path, summary: '', thumb: '', tags: ['청약가점', '특별공급', '신혼부부'], desc });
+        res.writeHead(200, { 'content-type': TYPES['.html'] });
+        return res.end(new URL(req.url, 'http://x').searchParams.get('js') === '0' ? html.replace('<script src="/images/post.js"></script>', '') : html);
       }
       if (path === '/rules.json') { res.writeHead(200, { 'content-type': TYPES['.json'] }); return res.end(JSON.stringify(await buildRules())); }
       if (path === '/notices.json') {

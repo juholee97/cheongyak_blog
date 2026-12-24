@@ -54,8 +54,8 @@ try {
   await page.waitForFunction(() => window.monaco?.editor?.getModels().length, null, { timeout: 30000 });
   await page.waitForTimeout(1000);
   for (const name of ['HTML', 'CSS']) { await tab(name); const same = norm(await value()) === norm(want[name]); ok &&= same; log(`저장본 ${name}: ${same ? '같음' : '다름'}`); }
-  // 올린 파일: 블로그 홈에 걸린 주소(버전 붙음)에서 받아 로컬과 같은지
-  const home = await (await fetch(BLOG + '/')).text();
+  // 올린 파일: 블로그 홈(글에서만 부르는 post.js는 글 화면 /83)에 걸린 주소(버전 붙음)에서 받아 로컬과 같은지
+  const home = (await Promise.all(['/', '/83'].map(async (p) => (await fetch(BLOG + p)).text()))).join('\n');
   for (const f of files) {
     const src = home.match(new RegExp(`src="([^"]*/skin/${f.replace(/[.]/g, '[.]')}[^"]*)"`))?.[1];
     const live = src ? await (await fetch(src.startsWith('//') ? 'https:' + src : src)).text() : '';
