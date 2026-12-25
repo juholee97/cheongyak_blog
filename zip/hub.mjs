@@ -22,7 +22,7 @@
 //   chartNot       84㎡ 분양가 그림에서 뺄 공고번호 [번호] — 사전청약의 추정 분양가, 한두 세대짜리 잔여 모집. 뺀 까닭은 그림 주석에 적는다
 //   resale         분양 뒤 실거래 { sgg, from, to, rows: [{ no, kind: apt|silv, apt }] }. 표 블록 없이 식에서만 써도 되고, 84㎡가 있는 무순위 공고도 된다
 //   dong           동네별 84㎡ 매매 { sgg, from, to } — 블록 dong과 식 DONG에서 쓴다. resale이 없어도 된다
-//   블록           open · area · units · result · resale · price · lotto(무순위 공고 표, rows: [공고번호]) · dong(동네별 실거래, rows: [[동 이름, 곁에 적을 말]] — 적은 순서 그대로)
+//   블록           open · area · units · result · score(남은 세대 대신 면적별 최저 당첨 가점, 꼴과 from은 result와 같다) · resale · price · lotto(무순위 공고 표, rows: [공고번호]) · dong(동네별 실거래, rows: [[동 이름, 곁에 적을 말]] — 적은 순서 그대로)
 //                  · gu(구·군별 분양가와 거래, from: 이날부터 나온 공고, rows: [[구·군, 「공고 n건」 대신 적을 말]] — from부터 공고가 나온 구·군은 모두 있어야 한다) · again(1순위를 채운 단지의 다음 무순위, from)
 //     result  from: 이날부터 나온 공고만 표에 빠짐없이 있는지 본다(그 위의 해마다 그림은 늘 모든 해)
 //     price   from: 이날부터 그린다 · max: 이 값(만원)보다 비싼 공고는 빼고 주석에 적는다 · by: { c: 파란 원의 이름, m: 흰 네모의 이름, test: x를 쓰는 식(참이면 파란 원) } — 분양가상한제 대신 다른 기준으로 나눌 때
@@ -186,9 +186,9 @@ const plain = (t) => t.replace(LINK, '$1').replace(HL, '$2');
 const nowrap = (h) => h.split(/(<[^>]+>)/).map((x) => (x.startsWith('<') ? x : x.replace(/\d+억 [\d,]+만원?~?|\d+월 \d+일|[\d,.]+대 1|[A-Z]-\d+(?:블록)?|[\d.]+㎡당?/g, (m) => `<span class="az-nw">${m}</span>`))).join('');
 const inline = (t, d) => nowrap(esc(t).replace(LINK, (_, s, k) => `<a href="${esc(d.live[k])}">${s}</a>`).replace(HL, (_, c, s) => `<mark class="az-hl ${c}">${s}</mark>`));
 
-// 표: 머리 [이름, …], 줄은 칸 배열 또는 { group }(묶음 이름 줄). 첫 칸만 글자, 나머지는 숫자 칸. 휴대폰에서도 접지 않는다(3~4칸, 덧붙는 말은 small로 아래 줄). wide: 칸 너비(%) — inner.css의 기본 너비가 맞지 않는 표만.
+// 표: 머리 [이름, …], 줄은 칸 배열 또는 { group, more }(묶음 이름 줄, more: 긴 표에서 줄 끝에 다시 적을 머리글). 첫 칸만 글자, 나머지는 숫자 칸. 휴대폰에서도 접지 않는다(3~4칸, 덧붙는 말은 small로 아래 줄). wide: 칸 너비(%) — inner.css의 기본 너비가 맞지 않는 표만.
 // fit: 칸이 꽉 찬 표 — 좁은 화면에서 글자를 조금 줄이고 c4를 붙이지 않는다(크롬은 inner.css의 .c4 th 너비와 col 너비 가운데 큰 쪽을 써서 wide가 틀어진다)
-const grid = (cap, head, rows, wide, fit) => `<table class="tb${fit ? '" style="font-size:min(16px,3.85vw)' : ` c${head.length}`}"><caption>${esc(cap)}</caption>${wide ? `<colgroup>${wide.map((w) => `<col style="width:${w}%">`).join('')}</colgroup>` : ''}<thead><tr>${head.map((h) => `<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${rows.map((x) => (x.group ? `<tr class="g"><th scope="colgroup" colspan="${head.length}">${x.group}</th></tr>` : `<tr>${x.map((c) => `<td>${c}</td>`).join('')}</tr>`)).join('')}</tbody></table>`;
+const grid = (cap, head, rows, wide, fit) => `<table class="tb${fit ? '" style="font-size:min(16px,3.85vw)' : ` c${head.length}`}"><caption>${esc(cap)}</caption>${wide ? `<colgroup>${wide.map((w) => `<col style="width:${w}%">`).join('')}</colgroup>` : ''}<thead><tr>${head.map((h) => `<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${rows.map((x) => (x.group ? `<tr class="g"><th scope="colgroup" colspan="${head.length - (x.more || []).length}">${x.group}</th>${(x.more || []).map((m) => `<th scope="col" style="font-size:14px;vertical-align:bottom">${m}</th>`).join('')}</tr>` : `<tr>${x.map((c) => `<td>${c}</td>`).join('')}</tr>`)).join('')}</tbody></table>`;
 const sm = (t) => `<small>${t}</small>`, nw = (t) => `<span class="az-nw">${t}</span>`, bare = (v) => won(v).replace('원', '');
 const rateCell = (x) => (x.under ? `<b class="u">${rateText(x.first.rate)}</b>` : rateText(x.first.rate)); // 노란 바탕 = 1순위 미달
 const nameOf = (cx, x) => { const t = esc(cx.d.short[x.no] || x.name), u = cx.d.live[x.no]; return u ? `<a href="${esc(u)}">${t}</a>` : t; };
@@ -244,8 +244,8 @@ const BLOCKS = {
   // 지금 넣을 수 있는 공고 — 자료에서 접수가 안 끝난 것만. 노란 칸에 날짜, 그 옆에 조건
   open: (cx) => `<p class="src">${ym(cx.today)} ${+cx.today.slice(8)}일 기준</p>` + (cx.OPEN.length ? cx.OPEN.map((x) => {
     const c = cx.d.receipt?.[x.no], w = x.phases.find((q) => q.k === 'win'), tys = [...new Set(x.types.map((t) => Math.floor(t.area)))].map((a) => { const ps = x.types.filter((t) => Math.floor(t.area) === a), top = ps.filter((t) => !t.drop); return [a, Math.max(...(top.length ? top : ps).map((t) => t.price)), sum(ps, (t) => t.general), sum(ps, (t) => t.special)]; });
-    const dates = c?.rows?.map(([k, v]) => [k, v, v]) || receiptInfo(x).rows, dow = (v) => `${'일월화수목금토'[new Date(`${v}T00:00:00Z`).getUTCDay()]}요일`;
-    return `<div class="on"><div class="dt">${dates.map(([k, a, b]) => `<p><span>${x.src === 'remndr' ? `무순위 ${k}` : k}</span><b>${nw(md(a))}${a === b ? '' : nw(`~${a.slice(0, 7) === b.slice(0, 7) ? `${+b.slice(8)}일` : md(b)}`)}</b><span>${a === b ? dow(a) : `${dow(a)}~${dow(b)}`}</span></p>`).join('')}</div><div class="in"><h3>${nameOf(cx, x)}</h3><dl>${[[x.src === 'remndr' ? '모집 세대' : '새로 모집하는 세대', `${n(x.fresh)}세대${x.src === 'remndr' && x.types.every((t) => !t.special || !t.general) ? '' : sm(`특별공급 ${n(sum(x.types, (t) => t.special))} · 일반공급 ${n(sum(x.types, (t) => t.general))}`)}`], ['최고 분양가', tys.map(([a, pr]) => nw(`${sm(`${a}㎡`)} ${won(pr)}`)).join('<br>')], ...(w ? [['당첨 발표', day(w.date)]] : []), ['입주 예정', ym(x.move)]].map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl><p class="to"><a href="${esc(x.url)}">청약홈 공고 상세</a>${c?.where ? `<span>접수는 ${esc(c.where)}</span>` : ''}</p></div></div>`;
+    const [sp, gen] = ['sp', 'gen'].map((k) => x.src === 'remndr' && x.phases.find((q) => q.k === k)), dates = c?.rows?.map(([k, v]) => [k, v, v]) || (sp && gen && sp.date !== gen.date ? [['특별공급', sp.date, sp.end || sp.date], ['일반공급', gen.date, gen.end || gen.date]] : receiptInfo(x).rows), dow = (v) => `${'일월화수목금토'[new Date(`${v}T00:00:00Z`).getUTCDay()]}요일`;
+    return `<div class="on"><div class="dt">${dates.map(([k, a, b]) => `<p><span>${x.src === 'remndr' ? `${x.secd === '불법행위 재공급' ? '재공급' : '무순위'} ${k}` : k}</span><b>${nw(md(a))}${a === b ? '' : nw(`~${a.slice(0, 7) === b.slice(0, 7) ? `${+b.slice(8)}일` : md(b)}`)}</b><span>${a === b ? dow(a) : `${dow(a)}~${dow(b)}`}</span></p>`).join('')}</div><div class="in"><h3>${nameOf(cx, x)}</h3><dl>${[[x.src === 'remndr' ? '모집 세대' : '새로 모집하는 세대', `${n(x.fresh)}세대${x.src === 'remndr' && !(sum(x.types, (t) => t.special) && sum(x.types, (t) => t.general)) ? '' : sm(`특별공급 ${n(sum(x.types, (t) => t.special))} · 일반공급 ${n(sum(x.types, (t) => t.general))}`)}`], ['최고 분양가', tys.map(([a, pr]) => nw(`${sm(`${a}㎡`)} ${won(pr)}`)).join('<br>')], ...(w ? [['당첨 발표', day(w.date)]] : []), ['입주 예정', ym(x.move)]].map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl><p class="to"><a href="${esc(x.url)}">청약홈 공고 상세</a>${c?.where ? `<span>접수는 ${esc(c.where)}</span>` : ''}</p></div></div>`;
   }).join('') : '<p class="none">지금 접수 중이거나 곧 접수가 시작되는 분양 공고가 없습니다.</p>'),
   // 지구 하나를 공고별로: 분양가와 1순위
   area: (cx, b) => grid(b.caption, ['블록·단지', '최고 분양가', '1순위 경쟁률'], b.rows.filter(([, g]) => cx.G[g].length).flatMap(([title, g]) => [{ group: title }, ...cx.G[g].map((x) => {
@@ -256,6 +256,11 @@ const BLOCKS = {
   units: (cx, b) => `<p class="cap">${esc(b.caption)}</p><div class="ut">${b.rows.map(([title, g]) => `<div><h3>${title}</h3><ol>${cx.G[g].map((x) => `<li><span class="nm">${nameOf(cx, x)}${sm(dot(x.date))}</span><b class="num">${n(x.fresh)}<small>세대</small></b><span class="pr">${b.m2}㎡ 최고 분양가 ${nw(bare(cx.p(x.no, b.m2)))}</span></li>`).join('')}</ol></div>`).join('')}</div>`,
   // 1순위 접수·남은 세대·가점
   result: (cx, b) => grid(b.caption, ['단지 · 84㎡ 분양가', '1순위', '남은 세대', '최저 가점'], b.rows.filter(([, g]) => cx.G[g].length).flatMap(([title, g]) => [{ group: title }, ...cx.G[g].map((x) => [`${nameOf(cx, x)}${sm(`${dot(x.date)}${x.p84 ? ` · ${nw(bare(x.p84.price))}` : ''}`)}`, rateCell(x), x.first.left ? n(x.first.left) : '0', x.score ? `${x.score.low}점` : '<span class="na">-</span>'])])),
+  // 1순위를 늘 채우는 지역용: 남은 세대 대신 주택형마다의 최저 당첨 가점(가장 낮은 주택형~가장 높은 주택형). 가점제 비율이 갈리는 60㎡에서 나눈다
+  score: (cx, b) => grid(b.caption, ['단지 · 84㎡ 분양가', '1순위', '60㎡ 이하', '60㎡ 초과'], b.rows.filter(([, g]) => cx.G[g].length).flatMap(([title, g], i) => [{ group: title, more: i ? ['60㎡ 이하', '60㎡ 초과'] : [] }, ...cx.G[g].map((x) => {
+    const low = (f) => { const l = x.types.filter((t) => t.score && f(t.area)).map((t) => t.score.low), a = Math.min(...l), z = Math.max(...l); return l.length ? nw(`${a < z ? `${a}~` : ''}${z}점`) : '<span class="na">-</span>'; };
+    return [`${nameOf(cx, x)}${sm(`${cx.d.gu ? `${esc(cx.GUOF(x))} · ` : ''}${dot(x.date)}${x.p84 ? ` · ${nw(bare(x.p84.price))}` : ''}`)}`, rateCell(x), low((a) => a <= 60), low((a) => a > 60)];
+  })]), [36, 25, 19.5, 19.5], true),
   // 분양가와 실거래가의 차이: 0에서 왼쪽은 분양가보다 낮게, 오른쪽은 높게 거래된 곳
   resale: (cx, b) => {
     const l = cx.d.resale.rows.map((x) => ({ x, s: cx.resale(x.no), q: cx.r(x.no) })), lo = Math.max(0, ...l.map(({ s }) => -s.diff)), hi = Math.max(0, ...l.map(({ s }) => s.diff)), pc = (v) => +((v / (lo + hi || 1)) * 100).toFixed(1);
@@ -271,7 +276,7 @@ const BLOCKS = {
   gu: (cx, b) => grid(b.caption, [b.rows.every(([g]) => /구$/.test(g)) ? '구' : '구·군', '84㎡ 최고 분양가', `${cx.d.gu?.newFrom}년 이후 준공`, '전체 거래'], b.rows.map(([g, note]) => {
     const l = saleOf(cx, b.from).filter((x) => cx.GUOF(x) === g), ps = l.filter((x) => x.p84 && !cx.d.chartNot?.includes(x.no)).map((x) => x.p84.price), lo = Math.min(...ps), hi = Math.max(...ps), s = cx.GU(g), mid = (v) => `${v.n < 5 ? '<span class="na">거래 적음</span>' : bare(v.mid)}${sm(`${n(v.n)}건`)}`;
     return [`${esc(g)}${note || l.length ? sm(note ? esc(note) : `공고 ${l.length}건`) : ''}`, ps.length ? (lo < hi ? `${nw(`${bare(lo)}~`)}<br>${nw(bare(hi))}` : bare(hi)) : `<span class="na">${l.length ? '84㎡ 없음' : '공고 없음'}</span>`, mid(s.fresh), mid(s)];
-  }), [17, 30, 27.5, 25.5], true),
+  }), [17.5, 28.5, 27, 27], true),
   // 1순위를 채운 단지가 무순위로 다시 나왔나. 계약이 끝난 지 60일이 안 된 곳은 아직 모르므로 「-」, 지났는데 없으면 「없음」
   again: (cx, b) => grid(b.caption, ['단지', '1순위 경쟁률', '무순위 물량', '무순위 신청'], cx.AGAIN(b.from).map(({ x, y }) => {
     const c = x.phases.find((q) => q.k === 'con'), wait = (Date.parse(cx.today) - Date.parse(c?.end || c?.date || cx.receipt(x).end)) / 864e5 < 60, na = (t) => `<span class="na">${t}</span>`, st = y && stateOf(y, cx.today, cx.receipt(y));
@@ -281,7 +286,7 @@ const BLOCKS = {
   dong: (cx, b) => grid(b.caption, ['동네', '거래 건수', '중앙값'], b.rows.map(([umd, note]) => { const s = cx.DONG(umd); return [`${esc(umd)}${note ? sm(esc(note)) : ''}`, `${n(s.n)}건`, s.n ? bare(s.mid) : '<span class="na">자료 없음</span>']; })),
 };
 // 구역 모양을 새로 만들지 않은 블록은 있는 모양을 빌린다. inner.css를 고치면 템플릿을 다시 올릴 때까지 매일 갱신이 멈춘다(front.mjs onTemplate)
-const LOOK = { lotto: 'area', dong: 'result', gu: 'area', again: 'result' };
+const LOOK = { lotto: 'area', dong: 'result', gu: 'area', again: 'result', score: 'result' };
 
 // 해마다 나온 분양 공고를 칸으로 쌓는다(첫 화면 그래프와 같은 칸, 노랑 = 1순위 미달). 한 해에 14건이 넘는 지역은 글자를 빼고 작은 칸으로
 export function yearBlocks(cx) {
@@ -326,7 +331,7 @@ function wall(cx, region, used) {
   return `<section class="s-wall"><h2>${region}에서 최근에 나온 단지</h2><ul class="w${l.length}">${l.map(tile).join('')}</ul></section>`;
 }
 
-// 본문은 .az-inn(안쪽 페이지 공통 모양) > .az-rg. 구역 모양은 첫 블록 종류로 정한다(s-open·s-area·s-units·s-price·s-result·s-resale·s-list, lotto·dong·gu·again은 LOOK). 글 순서는 자료 그대로
+// 본문은 .az-inn(안쪽 페이지 공통 모양) > .az-rg. 구역 모양은 첫 블록 종류로 정한다(s-open·s-area·s-units·s-price·s-result·s-resale·s-list, lotto·dong·gu·again·score는 LOOK). 글 순서는 자료 그대로
 // cx.pics: loadPictures() 결과(없으면 그림 없이 나온다). cx.picAt: 'url'(사이트, 기본) | 'local'(미리보기)
 export function render(cx) {
   const d = filled(cx.d, valsOf(cx)), para = (t) => `<p>${inline(t, d)}</p>`, [big, ...rest] = d.title.split(': '), sub = rest.join(': '), region = big.replace(/\s*청약$/, '');
@@ -342,7 +347,7 @@ export function render(cx) {
     const at = out.findIndex((o) => !o.text), blocks = kind === 'result' ? yearBlocks(cx) : '';
     return `<section class="${LOOK[kind] ? `s-${LOOK[kind]} ` : ''}s-${kind}"><h2>${inline(s.h, d)}</h2>${out.map((o, i) => `${i === at ? blocks : ''}<div class="${o.text ? (i < at ? 'tx pre' : 'tx') : 'mn'}">${o.h}</div>`).join('\n')}</section>`;
   };
-  const secs = d.sections.map((s) => ({ k: s.body.find((x) => x.block)?.block, h: section(s) })), at = secs.findIndex((s) => ['price', 'result', 'resale'].includes(s.k)), pictures = wall(cx, esc(d.place || region), lead?.no);
+  const secs = d.sections.map((s) => ({ k: s.body.find((x) => x.block)?.block, h: section(s) })), at = secs.findIndex((s) => ['price', 'result', 'score', 'resale'].includes(s.k)), pictures = wall(cx, esc(d.place || region), lead?.no);
   secs.splice(at < 0 ? secs.length : at, 0, { h: pictures });
   return `<div class="az-inn az-rg az-hub">
 ${top}
@@ -428,7 +433,7 @@ export function lint(cx, html, posts) {
   if (d.gu) for (const g of Object.keys(d.gu.sgg)) { const no = []; for (let y = +d.gu.from; y <= +d.gu.to; y += y % 100 === 12 ? 89 : 1) if (!cx.trade.gu?.get(g)?.ym.has(String(y))) no.push(y); if (no.length) issues.push(`gu: ${g} 거래 자료가 없는 달 ${no.join(', ')} — node zip/market.mjs --cache ${d.gu.sgg[g]} ${d.gu.from} ${d.gu.to}`); }
   for (const [no, g] of Object.entries(d.gu?.of || {})) if (!Object.hasOwn(d.gu.sgg, g) || !cx.list.some((x) => x.no === no)) issues.push(`gu.of: 없는 공고나 구·군 ${no} ${g}`);
   // 빠뜨린 공고: 경쟁률이 있는 분양 공고는 모두(표에 from이 있으면 그날부터) 결과 표에 있어야 한다(고른 것만 보여 주지 않게)
-  const results = d.sections.flatMap((s) => s.body.filter((x) => x.block === 'result')), shownNos = new Set(results.flatMap((x) => x.rows.flatMap(([, g]) => nosOf(g)))), since = results.map((x) => x.from || '').sort()[0] || '';
+  const results = d.sections.flatMap((s) => s.body.filter((x) => ['result', 'score'].includes(x.block))), shownNos = new Set(results.flatMap((x) => x.rows.flatMap(([, g]) => nosOf(g)))), since = results.map((x) => x.from || '').sort()[0] || '';
   for (const x of cx.RATED) if (x.date >= since && !shownNos.has(x.no)) issues.push(`결과 표에 없는 공고: ${x.no} ${x.name}`);
   // 지구 묶음: 이름·주소에 그 지구가 있는데 묶음에 없는 분양 공고
   for (const [re, gs] of d.cover || []) { const inG = new Set(gs.flatMap(nosOf)); for (const x of cx.list) if (x.src === 'apt' && new RegExp(re).test(`${x.name} ${x.address}`) && !inG.has(x.no)) issues.push(`지구 표에 없는 공고: ${x.no} ${x.name}`); }
@@ -533,6 +538,9 @@ async function checkBusan(assert) {
   const ag = o.cx.AGAIN('2025'), y = (no) => ag.find((a) => a.x.no === no).y?.no ?? null; assert.deepEqual([ag.length, ag.filter((a) => a.y).length, ...['2025000552', '2024000742', '2026000318', '2026000469', '2024000694'].map(y)], [13, 11, null, null, '2026910239', '2026910295', '2025910152']);
   // 사전청약 뒤의 본청약은 처음 공고, 그 뒤 무순위는 본청약에 이어진다(인천 검단 AB13블록)
   { const l = contextOf({ match: '인천', groups: {} }, all, { rows: new Map(), dong: new Map(), gu: new Map(), at: [] }, '2026-12-26'); assert.deepEqual([l.r('2025000585').repeatOf, l.r('2026910307').repeatOf, l.RATED.some((x) => x.no === '2025000585'), l.RATED.some((x) => x.no === '2022520003')], [null, '2025000585', true, false]); }
+  // 가점 표: 60㎡를 경계로 주택형마다의 최저 당첨 가점을 낮은 쪽~높은 쪽으로. 결과 표처럼 빠뜨린 공고를 찾는다
+  { const l = contextOf({ match: '서울', groups: { 가: ['2026000505', '2026000560'] }, live: {}, short: {} }, all, { rows: new Map(), dong: new Map(), gu: new Map(), at: [] }, '2026-12-26'), t = BLOCKS.score(l, { caption: '가점', rows: [['표', '가']] }); assert.deepEqual([...t.matchAll(/<tr>(<td>.*?)<\/tr>/g)].map((m) => m[1].split('</td><td>').slice(2).join('|').replace(/<[^>]+>/g, '')), ['64점|49~52점', '-|48~56점']); }
+  assert.ok(make((q) => { Object.assign(q.sections[3].body[0], { block: 'score', from: '2026-11-25' }); }).bad.some((x) => x.includes('결과 표에 없는 공고: 2026000588')));
   assert.deepEqual(['2026000318', '2025000552'].map((no) => make((q) => { q.again = { 2026000318: null, 2025000552: '2026910295' }; }).cx.AGAIN('2025').find((a) => a.x.no === no).y?.no), [undefined, '2026910295']);
   const rows = cells(o.html, 'again'), then = cells(make((q) => { q.lead.p.pop(); delete q.vals.열림; q.sections = q.sections.slice(4); }, { today: '2026-02-01' }).html, 'again'); assert.ok(rows.length === 13 && rows[0] === '연제갤러리자이 2026.10 · 459세대|1.63대 1 667건/409|315세대|32건 0.10대 1' && rows.some((x) => /^한화포레나 부산대연 .*\|없음\|-$/.test(x)) && then.some((x) => /^한화포레나 부산대연 .*\|-\|-$/.test(x)));
   // 분양가 그림: 짝수 눈금, 작은 점, 다른 기준의 범례

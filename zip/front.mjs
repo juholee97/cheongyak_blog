@@ -21,7 +21,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 // 공개 스위치. 셋을 함께 켜고 node zip/live.mjs --go로 올린다(순서와 되돌리기는 그 파일 머리)
 export const FRONT_LIVE = true; // 새 첫 화면·안쪽 머리
 export const RESULTS_NATIONWIDE = true; // /results/ = 전국 결과 페이지. 그 전엔 「올해 청약 결과 모두 보기」가 사실이 아니다
-export const HUBS_LIVE = ['siheung', 'sejong', 'busan', 'hwaseong', 'incheon']; // 공개한 지역 페이지의 키(zip/hubs/<키>.json). 매일 실행이 다시 만드는 것도 이 목록뿐
+export const HUBS_LIVE = ['siheung', 'sejong', 'busan', 'hwaseong', 'incheon', 'seoul']; // 공개한 지역 페이지의 키(zip/hubs/<키>.json). 매일 실행이 다시 만드는 것도 이 목록뿐
 // 새 화면이 쓰는 워드프레스 사용자 템플릿 이름. 페이지의 template 값으로 고른다 — 본문·제목·틀이 한 번의 저장으로 같이 바뀌고 같이 돌아온다
 export const FRONT_TPL = 'az-front', INNER_TPL = 'az-inner';
 // 첫 화면의 워드프레스 주소·제목(지금과 같음)과 검색 설명. 설명은 발췌문으로 보낸다(Rank Math가 발췌문을 meta description으로 쓴다)
