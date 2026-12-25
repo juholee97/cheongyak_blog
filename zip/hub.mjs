@@ -565,7 +565,7 @@ async function selfCheck(key) {
   assert.deepEqual(rs, { n: 2, mid: 105, diff: 5, below: 1 }); // 직거래·해제·다른 면적은 빼고, 분양가를 모르는 면적도 뺀다
   const o = await open(key, '2026-12-24'), bad = (f) => { const d = structuredClone(o.d); f(d); return lint({ ...o.cx, d }, o.html, o.posts); }, base = lint({ ...o.cx, d: o.d }, o.html, o.posts).length;
   assert.ok(bad((d) => { d.lead.p[0] += ' 경쟁률은 7.77대 1입니다.'; }).some((x) => x.includes('근거가 없는 숫자 7.77')));
-  assert.ok((!o.d.lead.nums?.length || bad((d) => { d.lead.nums[0][1] = '1'; }).length > base) && bad((d) => { d.lead.claims = ['1 === 2']; }).some((x) => x.includes('사실이 아닌')));
+  assert.ok((!o.d.lead.nums?.length || bad((d) => { d.lead.nums[0][1] = "'다른 값'"; }).length > base) && bad((d) => { d.lead.claims = ['1 === 2']; }).some((x) => x.includes('사실이 아닌')));
   assert.ok(bad((d) => { d.sections[0].body.push('영상에서 본 내용이에요.'); }).filter((x) => /매체 흔적|해요체/.test(x)).length === 2);
   assert.ok(lint(o.cx, `${o.html}<p onclick="x()">`, o.posts).some((x) => x.includes('이벤트')));
   assert.equal([ym('2030-04'), ym('203004'), ym('2026-12-24')].join(), '2030년 4월,2030년 4월,2026년 12월');
