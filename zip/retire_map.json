@@ -4,7 +4,7 @@
   "sejong": {"name":"세종","page":"/세종-청약/"},
   "siheung": {"name":"시흥","page":"/시흥-청약/"},
   "busan": {"name":"부산","page":"/부산-청약/"},
-  "incheon": {"name":"인천","page":null},
+  "incheon": {"name":"인천","page":"/인천-청약/"},
   "seoul": {"name":"서울","page":null},
   "hwaseong": {"name":"화성·동탄","page":"/동탄-청약/"},
   "suwon": {"name":"수원·광교","page":null},

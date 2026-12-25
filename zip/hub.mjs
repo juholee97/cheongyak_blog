@@ -131,7 +131,10 @@ function own84(x, off) {
 }
 // 지역 자료 한 벌: 공고 고르기 → 재공고 표시 → 묶음 → 식에서 쓸 이름들
 export function contextOf(d, all, trade, today) {
-  const re = new RegExp(d.match), not = d.not && new RegExp(d.not), list = all.filter((x) => re.test(x.address) && !(not && not.test(x.address)) && !x.rent).map((x) => (d.alias?.[x.no] ? { ...x, repeatOf: d.alias[x.no] } : x)).map((x) => own84(x, d.p84?.[x.no]?.drop));
+  // 사전청약을 거친 단지는 본청약이 첫 분양이다. 재공고로 묶이면 경쟁률·분양가 표에서 통째로 빠지므로, 본청약을 처음 공고로 보고 그 뒤의 무순위는 본청약에 잇는다
+  const pre = new Set(all.filter((x) => x.presale).map((x) => x.no)), main = new Map(all.filter((x) => x.src === 'apt' && pre.has(x.repeatOf)).sort((a, b) => (a.date < b.date ? 1 : -1)).map((x) => [x.repeatOf, x.no]));
+  const first = (x) => (pre.has(x.repeatOf) ? { ...x, repeatOf: main.get(x.repeatOf) === x.no ? null : main.get(x.repeatOf) || null } : x);
+  const re = new RegExp(d.match), not = d.not && new RegExp(d.not), list = all.filter((x) => re.test(x.address) && !(not && not.test(x.address)) && !x.rent).map((x) => (d.alias?.[x.no] ? { ...x, repeatOf: d.alias[x.no] } : first(x))).map((x) => own84(x, d.p84?.[x.no]?.drop));
   const by = new Map(list.map((x) => [x.no, x])), r = (no) => { const x = by.get(no); if (!x) throw new Error(`이 지역 공고에 없는 번호 ${no}`); return x; };
   const G = Object.fromEntries(Object.entries(d.groups).filter(([, nos]) => typeof nos !== 'string').map(([k, nos]) => [k, nos.map(r)]));
   const receipt = (x) => d.receipt?.[x.no] || receiptOf(x), OPEN = list.filter((x) => ['접수 전', '접수 중'].includes(stateOf(x, today, receipt(x)))).sort((a, b) => (receipt(a).start < receipt(b).start ? -1 : receipt(a).start > receipt(b).start ? 1 : b.fresh - a.fresh)); // 같은 날 시작하면 세대수가 많은 공고부터
@@ -528,6 +531,8 @@ async function checkBusan(assert) {
   assert.deepEqual(cells(o.html, 'gu'), ['해운대구 공고 1건|8억 9,020만|8억 5건|5억 5,000만 10건', '서구 바다 &amp; 산|7억 7,400만|거래 적음 0건|3억 5건', '사하구 공고 1건|84㎡ 없음|거래 적음 0건|3억 5건', '부산진구 공고 1건|84㎡ 없음|거래 적음 0건|3억 5건', '중구|공고 없음|거래 적음 0건|3억 5건']);
   // 다시 나온 단지(2026-12-25 자료로 손으로 세어 본 것과 같은가)
   const ag = o.cx.AGAIN('2025'), y = (no) => ag.find((a) => a.x.no === no).y?.no ?? null; assert.deepEqual([ag.length, ag.filter((a) => a.y).length, ...['2025000552', '2024000742', '2026000318', '2026000469', '2024000694'].map(y)], [13, 11, null, null, '2026910239', '2026910295', '2025910152']);
+  // 사전청약 뒤의 본청약은 처음 공고, 그 뒤 무순위는 본청약에 이어진다(인천 검단 AB13블록)
+  { const l = contextOf({ match: '인천', groups: {} }, all, { rows: new Map(), dong: new Map(), gu: new Map(), at: [] }, '2026-12-26'); assert.deepEqual([l.r('2025000585').repeatOf, l.r('2026910307').repeatOf, l.RATED.some((x) => x.no === '2025000585'), l.RATED.some((x) => x.no === '2022520003')], [null, '2025000585', true, false]); }
   assert.deepEqual(['2026000318', '2025000552'].map((no) => make((q) => { q.again = { 2026000318: null, 2025000552: '2026910295' }; }).cx.AGAIN('2025').find((a) => a.x.no === no).y?.no), [undefined, '2026910295']);
   const rows = cells(o.html, 'again'), then = cells(make((q) => { q.lead.p.pop(); delete q.vals.열림; q.sections = q.sections.slice(4); }, { today: '2026-02-01' }).html, 'again'); assert.ok(rows.length === 13 && rows[0] === '연제갤러리자이 2026.10 · 459세대|1.63대 1 667건/409|315세대|32건 0.10대 1' && rows.some((x) => /^한화포레나 부산대연 .*\|없음\|-$/.test(x)) && then.some((x) => /^한화포레나 부산대연 .*\|-\|-$/.test(x)));
   // 분양가 그림: 짝수 눈금, 작은 점, 다른 기준의 범례
