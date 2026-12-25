@@ -21,7 +21,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 // 공개 스위치. 셋을 함께 켜고 node zip/live.mjs --go로 올린다(순서와 되돌리기는 그 파일 머리)
 export const FRONT_LIVE = true; // 새 첫 화면·안쪽 머리
 export const RESULTS_NATIONWIDE = true; // /results/ = 전국 결과 페이지. 그 전엔 「올해 청약 결과 모두 보기」가 사실이 아니다
-export const HUBS_LIVE = ['siheung', 'sejong', 'busan', 'hwaseong', 'incheon', 'seoul']; // 공개한 지역 페이지의 키(zip/hubs/<키>.json). 매일 실행이 다시 만드는 것도 이 목록뿐
+export const HUBS_LIVE = ['siheung', 'sejong', 'busan', 'hwaseong', 'incheon', 'seoul', 'suwon']; // 공개한 지역 페이지의 키(zip/hubs/<키>.json). 매일 실행이 다시 만드는 것도 이 목록뿐
 // 새 화면이 쓰는 워드프레스 사용자 템플릿 이름. 페이지의 template 값으로 고른다 — 본문·제목·틀이 한 번의 저장으로 같이 바뀌고 같이 돌아온다
 export const FRONT_TPL = 'az-front', INNER_TPL = 'az-inner';
 // 첫 화면의 워드프레스 주소·제목(지금과 같음)과 검색 설명. 설명은 발췌문으로 보낸다(Rank Math가 발췌문을 meta description으로 쓴다)
@@ -382,14 +382,14 @@ ${more}</section>` : `<section class="hp-res"><div class="hp-res-h"><h2>최근 �
 
   /* 지역: 그림 띠를 고르면 넓어진다 */
   const regionPic = async (g) => { const c = []; for (const no of pics.nos) { const x = pics.byNo.get(no); if (x && inRegion(g, x)) c.push([x.date, no]); } for (const [, no] of c.sort((a, b) => (a[0] !== b[0] ? (a[0] < b[0] ? 1 : -1) : a[1] < b[1] ? 1 : -1))) if (!used.has(no)) { used.add(no); return pics.load(no); } return c[0] ? pics.load(c[0][1]) : null; };
-  const st = [];
+  const st = [], AREA_MAX = 4; // PC 지역 띠는 높이가 560px라 다섯 줄부터 지역 이름과 글자가 겹친다(2026-12-26 서울 6곳). 나머지는 위의 접수 일정과 지역 페이지에 있다
   for (const g of REGIONS) st.push({ g, s: regionStats(g, all, open, today), p: await regionPic(g), mine: open.filter(({ x }) => inRegion(g, x)) });
   const firstArea = st.reduce((a, x, i) => (x.s.open > st[a].s.open ? i : a), 0);
   const since = (l) => { const d = l.map((x) => x.date).sort()[0]; return `${d.slice(0, 4) === today.slice(0, 4) ? '' : `${+d.slice(0, 4)}년 `}${+d.slice(5, 7)}월`; }; // 결과 다섯 곳 가운데 가장 먼저 나온 공고의 달
   const area = st.map(({ g, s, p, mine }, i) => { const ps = s.latest.map((x) => x.p84.price), lo = ps.length ? Math.min(...ps) : null, hi = ps.length ? Math.max(...ps) : null, d = s.latest[0]?.date;
     const when = d ? `${d.slice(0, 4) === today.slice(0, 4) ? '' : `${+d.slice(0, 4)}년 `}${md(d)}` : '', px = p && pics.byNo.get(p.no);
     return `<div class="hp-area${p ? '' : ' np'}"><input type="radio" name="hp-a" id="hp-a-${g.key}"${i === firstArea ? ' checked' : ''}>${p ? img(p, '', '(min-width:1000px) 64vw, 60vw', 'tile') : ''}<label for="hp-a-${g.key}"><b>${g.name}</b>${lo ? (hi > lo ? `<span class="v r"><span>${eok(lo, true)}</span><span>${eok(hi)}</span></span>` : `<span class="v">${eok(lo)}</span>`) : '<span class="v"><span>84㎡ 없음</span></span>'}</label>
-<div class="hp-more">${lo ? `<p>84㎡ 최고 분양가 ${lo === hi ? nw(`${price(lo)}원`) : `${nw(`${price(lo)}~`)}${nw(`${price(hi)}원`)}`}<br><small>${ps.length > 1 ? `${when}에 나온 공고 ${ps.length}건 기준` : `${nm(s.latest[0])}, ${when} 공고 기준`}</small></p>` : ''}${s.rated.length ? `<p>결과가 나온 최근 공고 ${nw(`${s.rated.length}건(${since(s.rated)} 이후)`)}${!s.under ? ' 가운데 1순위에서 미달된 곳은 없습니다' : s.under === s.rated.length ? '은 모두 1순위에서 미달되었습니다' : ` 가운데 ${s.under}건이 1순위에서 미달되었습니다`}</p>` : ''}${mine.length ? `<div><p>접수 중이거나 곧 접수하는 단지</p><ul>${mine.map((o) => `<li><a href="${esc(o.x.url)}"><span>${nm(o.x)}</span></a></li>`).join('')}</ul></div>` : '<p>지금 접수 중이거나 곧 접수하는 단지는 없습니다.</p>'}${hubs.has(g.key) ? `<a class="hp-go" href="${esc(urls.hub(g.key))}">${g.name} 청약 페이지</a>` : ''}${p ? `<p class="c">${esc(`${px ? bl(cut(px.name)) : ''} ${p.credit}`)}</p>` : ''}</div></div>`; }).join('\n');
+<div class="hp-more">${lo ? `<p>84㎡ 최고 분양가 ${lo === hi ? nw(`${price(lo)}원`) : `${nw(`${price(lo)}~`)}${nw(`${price(hi)}원`)}`}<br><small>${ps.length > 1 ? `${when}에 나온 공고 ${ps.length}건 기준` : `${nm(s.latest[0])}, ${when} 공고 기준`}</small></p>` : ''}${s.rated.length ? `<p>결과가 나온 최근 공고 ${nw(`${s.rated.length}건(${since(s.rated)} 이후)`)}${!s.under ? ' 가운데 1순위에서 미달된 곳은 없습니다' : s.under === s.rated.length ? '은 모두 1순위에서 미달되었습니다' : ` 가운데 ${s.under}건이 1순위에서 미달되었습니다`}</p>` : ''}${mine.length ? `<div><p>접수 중이거나 곧 접수하는 단지${mine.length > AREA_MAX ? ` ${n(mine.length)}곳 가운데 ${nw(`먼저 접수하는 ${AREA_MAX}곳`)}` : ''}</p><ul>${mine.slice(0, AREA_MAX).map((o) => `<li><a href="${esc(o.x.url)}"><span>${nm(o.x)}</span></a></li>`).join('')}</ul></div>` : '<p>지금 접수 중이거나 곧 접수하는 단지는 없습니다.</p>'}${hubs.has(g.key) ? `<a class="hp-go" href="${esc(urls.hub(g.key))}">${g.name} 청약 페이지</a>` : ''}${p ? `<p class="c">${esc(`${px ? bl(cut(px.name)) : ''} ${p.credit}`)}</p>` : ''}</div></div>`; }).join('\n');
 
   const ch = chart(cx);
   const start = all.reduce((a, x) => (x.date < a ? x.date : a), '9999');

@@ -9,7 +9,7 @@
 //   slug           워드프레스 주소(한글 — 영문만 있는 페이지 주소는 티스토리 달력이 버린다). title·description은 검색 제목·설명
 //   match·not      이 지역 공고인지 보는 정규식(주소). 이름만 같은 다른 지역(금천구 시흥동)을 not으로 뺀다
 //   alias          이름이 바뀐 재공고 { 뒤 공고: 처음 공고 }
-//   receipt        자료의 접수일이 사전청약 당첨자 몫일 때 공고문에서 확인한 { start, end, rows: [[이름, 날짜]] , cite: [글 키, 그대로 옮긴 글] }
+//   receipt        자료의 접수일이 사전청약 당첨자 몫이거나 LH 공고처럼 공고문과 다를 때 확인한 { start, end, rows: [[이름, 날짜, 끝나는 날짜?]], where: 접수하는 곳, cite: [글 키, 그대로 옮긴 글] 또는 ref: [자료 이름, 원문에서 확인한 내용] }
 //   groups         공고 묶음 — 표와 식(G.이름)에서 쓴다. [번호, …] 또는 공고 배열을 내는 식(새 공고가 저절로 든다). 예: "RATED.filter(x => x.date >= '2026' && x.under)"
 //   vals           글에 넣을 살아 있는 값 { 이름: 식 } — 도입과 절의 글(제목 h, 문단, ul, 표 이름, 주석, 그림 설명)에 {{이름}}이라고 쓰면 그날 계산한 값이 들어간다(수는 쉼표를 넣고, 글자는 그대로).
 //                  새 공고가 자주 나와 nums로 굳혀 두면 갱신이 멈추는 지역용. 넣은 숫자는 nums가 없어도 된다. title·description에는 쓰지 않는다. 예: "미달": "RATED.filter(x => x.under).length"
@@ -244,7 +244,7 @@ const BLOCKS = {
   // 지금 넣을 수 있는 공고 — 자료에서 접수가 안 끝난 것만. 노란 칸에 날짜, 그 옆에 조건
   open: (cx) => `<p class="src">${ym(cx.today)} ${+cx.today.slice(8)}일 기준</p>` + (cx.OPEN.length ? cx.OPEN.map((x) => {
     const c = cx.d.receipt?.[x.no], w = x.phases.find((q) => q.k === 'win'), tys = [...new Set(x.types.map((t) => Math.floor(t.area)))].map((a) => { const ps = x.types.filter((t) => Math.floor(t.area) === a), top = ps.filter((t) => !t.drop); return [a, Math.max(...(top.length ? top : ps).map((t) => t.price)), sum(ps, (t) => t.general), sum(ps, (t) => t.special)]; });
-    const [sp, gen] = ['sp', 'gen'].map((k) => x.src === 'remndr' && x.phases.find((q) => q.k === k)), dates = c?.rows?.map(([k, v]) => [k, v, v]) || (sp && gen && sp.date !== gen.date ? [['특별공급', sp.date, sp.end || sp.date], ['일반공급', gen.date, gen.end || gen.date]] : receiptInfo(x).rows), dow = (v) => `${'일월화수목금토'[new Date(`${v}T00:00:00Z`).getUTCDay()]}요일`;
+    const [sp, gen] = ['sp', 'gen'].map((k) => x.src === 'remndr' && x.phases.find((q) => q.k === k)), dates = c?.rows?.map(([k, v, e]) => [k, v, e || v]) || (sp && gen && sp.date !== gen.date ? [['특별공급', sp.date, sp.end || sp.date], ['일반공급', gen.date, gen.end || gen.date]] : receiptInfo(x).rows), dow = (v) => `${'일월화수목금토'[new Date(`${v}T00:00:00Z`).getUTCDay()]}요일`;
     return `<div class="on"><div class="dt">${dates.map(([k, a, b]) => `<p><span>${x.src === 'remndr' ? `${x.secd === '불법행위 재공급' ? '재공급' : '무순위'} ${k}` : k}</span><b>${nw(md(a))}${a === b ? '' : nw(`~${a.slice(0, 7) === b.slice(0, 7) ? `${+b.slice(8)}일` : md(b)}`)}</b><span>${a === b ? dow(a) : `${dow(a)}~${dow(b)}`}</span></p>`).join('')}</div><div class="in"><h3>${nameOf(cx, x)}</h3><dl>${[[x.src === 'remndr' ? '모집 세대' : '새로 모집하는 세대', `${n(x.fresh)}세대${x.src === 'remndr' && !(sum(x.types, (t) => t.special) && sum(x.types, (t) => t.general)) ? '' : sm(`특별공급 ${n(sum(x.types, (t) => t.special))} · 일반공급 ${n(sum(x.types, (t) => t.general))}`)}`], ['최고 분양가', tys.map(([a, pr]) => nw(`${sm(`${a}㎡`)} ${won(pr)}`)).join('<br>')], ...(w ? [['당첨 발표', day(w.date)]] : []), ['입주 예정', ym(x.move)]].map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl><p class="to"><a href="${esc(x.url)}">청약홈 공고 상세</a>${c?.where ? `<span>접수는 ${esc(c.where)}</span>` : ''}</p></div></div>`;
   }).join('') : '<p class="none">지금 접수 중이거나 곧 접수가 시작되는 분양 공고가 없습니다.</p>'),
   // 지구 하나를 공고별로: 분양가와 1순위
@@ -319,9 +319,9 @@ function chart(cx, b) {
   return `<figure class="ch"><p class="key">${b.by ? `<span class="c">${esc(b.by.c)}</span><span class="m">${esc(b.by.m)}</span>` : `<span class="c">분양가상한제 적용</span><span class="m">미적용(${esc(b.off || '민간택지')})</span>`}</p>${draw(358, 380, 'n')}${draw(960, 420, 'w')}<figcaption class="src">${esc(b.note)}</figcaption></figure>`;
 }
 
-// 이 지역에서 그림이 있는 공고 넷까지(머리 그림에 쓴 것과 같은 단지는 빼고, 새 공고부터. 같은 단지인지는 재공고 표시로만 본다 — 이름으로 보면 한 브랜드의 여러 블록이 빠진다. 분양 공고로 넷이 차면 무순위는 뺀다). 하나뿐이면 넣지 않는다
+// 이 지역에서 그림이 있는 공고 넷까지(머리 그림에 쓴 것과 같은 단지는 빼고, 새 공고부터. 같은 단지인지는 재공고 표시와 「같은 날 같은 주소에서 나온 분양 공고」(84㎡와 지분적립형을 나누어 낸 광교 자연앤 센트레빌)로만 본다 — 이름으로 보면 한 브랜드의 여러 블록이 빠진다. 분양 공고로 넷이 차면 무순위는 뺀다). 하나뿐이면 넣지 않는다
 function wall(cx, region, used) {
-  const same = (a, b) => a.no === b.no || a.repeatOf === b.no || b.repeatOf === a.no || (!!a.repeatOf && a.repeatOf === b.repeatOf), once = (l) => l.reduce((o, x) => (o.some((y) => same(x, y)) ? o : [...o, x]), cx.list.filter((x) => x.no === used)).filter((x) => x.no !== used);
+  const same = (a, b) => a.no === b.no || a.repeatOf === b.no || b.repeatOf === a.no || (!!a.repeatOf && a.repeatOf === b.repeatOf) || (a.src === 'apt' && b.src === 'apt' && a.date === b.date && a.address === b.address), once = (l) => l.reduce((o, x) => (o.some((y) => same(x, y)) ? o : [...o, x]), cx.list.filter((x) => x.no === used)).filter((x) => x.no !== used);
   const all = cx.list.filter((x) => pictureOf(cx.pics, x.no, cx.picAt)), sale = once(all.filter((x) => x.src === 'apt')), l = (sale.length < 4 ? once(all) : sale).slice(0, 4);
   if (l.length < 2) return '';
   const tile = (x) => {
@@ -405,7 +405,7 @@ export function lint(cx, html, posts) {
     }
   }
   for (const [k, u] of Object.entries(d.live)) if (!posts[k] || deepUrl(JSON.parse(posts[k]), k) !== u) issues.push(`링크 주소가 글 자료와 다름: ${k}`);
-  for (const [no, c] of Object.entries(d.receipt || {})) { if (!posts[c.cite[0]]?.includes(c.cite[1])) issues.push(`접수일 근거가 글 자료에 없음: ${no}`); if (c.start !== c.rows[0][1] || c.end !== c.rows.at(-1)[1]) issues.push(`접수일이 줄과 다름: ${no}`); }
+  for (const [no, c] of Object.entries(d.receipt || {})) { if (c.cite ? !posts[c.cite[0]]?.includes(c.cite[1]) : !(d.sources.some(([s]) => s === c.ref?.[0]) && c.rows.every(([, a, e]) => [a, e || a].every((v) => c.ref[1].includes(v))))) issues.push(`접수일 근거가 ${c.cite ? '글 자료' : '자료 목록이나 확인한 내용'}에 없음: ${no}`); if (c.start !== c.rows[0][1] || c.end !== (c.rows.at(-1)[2] || c.rows.at(-1)[1])) issues.push(`접수일이 줄과 다름: ${no}`); }
   // 84㎡ 대표 분양가에서 뺀 주택형이 정말 있는 것인가
   for (const [no, c] of Object.entries(d.p84 || {})) {
     const x = cx.list.find((y) => y.no === no);
@@ -452,7 +452,7 @@ export function lint(cx, html, posts) {
 // picAt: 'url'이면 사이트에 올라간 그림만, 'local'이면 미리보기 폴더에서 보는 그림
 export async function open(key, today = kst(), picAt = 'url') {
   const text = JSON.parse(await readFile(join(ROOT, `zip/hubs/${key}.json`), 'utf8')), raw = await load(), at0 = contextOf(text, records(raw), await trades(text), today), pics = await sitePictures(await loadPictures()), d = atDate(text, today, (w) => evalIn(at0, w) === true), cx = { ...at0, d, text, pics: picAt === 'local' ? await draftPictures(pics, key) : pics, picAt, at: new Date(Date.parse(raw.at) + 9 * 36e5).toISOString().slice(0, 10) };
-  const keys = new Set([...Object.keys(d.live), ...Object.values(d.receipt || {}).map((c) => c.cite[0]), ...[d.lead, ...d.sections].flatMap((s) => (s.cite || []).map((c) => c[1]))]), posts = {};
+  const keys = new Set([...Object.keys(d.live), ...Object.values(d.receipt || {}).filter((c) => c.cite).map((c) => c.cite[0]), ...[d.lead, ...d.sections].flatMap((s) => (s.cite || []).map((c) => c[1]))]), posts = {};
   for (const k of keys) posts[k] = await readFile(join(ROOT, `data/zip_deep/${k}.json`), 'utf8').catch(() => '');
   return { d, cx, posts, html: render(cx) };
 }
