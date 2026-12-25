@@ -6,7 +6,7 @@
   "busan": {"name":"부산","page":"/부산-청약/"},
   "incheon": {"name":"인천","page":null},
   "seoul": {"name":"서울","page":null},
-  "hwaseong": {"name":"화성·동탄","page":null},
+  "hwaseong": {"name":"화성·동탄","page":"/동탄-청약/"},
   "suwon": {"name":"수원·광교","page":null},
   "bucheon": {"name":"부천","page":null},
   "namyangju": {"name":"남양주","page":null},
