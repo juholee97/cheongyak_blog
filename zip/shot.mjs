@@ -23,6 +23,12 @@ if (process.argv[1]?.endsWith('shot.mjs')) {
     p.on('request', (r) => { if (TRACKERS.test(new URL(r.url()).host)) sent++; });
     await blockAnalytics(p);
     await p.goto(url, { waitUntil: 'networkidle' });
+    // 전체 화면은 끝까지 내려 봐야 늦게 불러오는 그림(loading=lazy)이 찍힌다. 안 뜬 그림은 이름을 알린다
+    if (a.includes('--full')) {
+      await p.evaluate(async () => { for (let y = 0; y < document.body.scrollHeight; y += innerHeight / 2) { scrollTo(0, y); await new Promise((r) => setTimeout(r, 80)); } scrollTo(0, 0); });
+      const bad = await p.evaluate(() => Promise.race([Promise.all([...document.images].map((i) => i.decode().then(() => null, () => i.currentSrc || i.src))), new Promise((r) => setTimeout(r, 15000, ['시간 초과']))]));
+      if (bad.some(Boolean)) console.log('안 뜬 그림:', bad.filter(Boolean).join(' '));
+    }
     await mkdir(dirname(out), { recursive: true });
     await p.screenshot({ path: out, fullPage: a.includes('--full') });
     console.log(out, `(애널리틱스·광고 요청 ${sent}건 막음)`);

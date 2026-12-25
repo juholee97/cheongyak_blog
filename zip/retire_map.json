@@ -10,7 +10,7 @@
   "suwon": {"name":"수원·광교","page":"/수원-청약/"},
   "bucheon": {"name":"부천","page":"/부천-청약/"},
   "namyangju": {"name":"남양주","page":"/남양주-청약/"},
-  "pyeongtaek": {"name":"평택","page":null}
+  "pyeongtaek": {"name":"평택","page":"/평택-청약/"}
  },
  "posts": [
   {"key":"apt-2026910273","id":773,"path":"/apt-2026910273/","nos":["2026910273"],"name":"캐슬앤파밀리에 디아트(4-1생활권 P1구역 L2블록 수루배마을2단지)","end":"2026-11-09","act":"retire","region":"sejong","reason":"접수 끝남(2026-11-09), 주소가 세종특별자치시 반곡1길","mention":["캐슬앤파밀리에 디아트"]},

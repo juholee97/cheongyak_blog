@@ -20,7 +20,7 @@
 //   again          AGAIN이 잘못 고른 무순위를 바로잡는다 { 분양 공고: 무순위 공고 또는 null(없음) }
 //   p84            84㎡ 대표 분양가에서 뺄 주택형 { 공고: { drop: ["084.9695P"] } } — 몇 세대뿐인 펜트하우스가 최고가일 때. 이 지역 페이지의 그림·표·식·머리 숫자에 모두 같은 값을 쓴다
 //   chartNot       84㎡ 분양가 그림에서 뺄 공고번호 [번호] — 사전청약의 추정 분양가, 한두 세대짜리 잔여 모집. 뺀 까닭은 그림 주석에 적는다
-//   resale         분양 뒤 실거래 { sgg, from, to, rows: [{ no, kind: apt|silv, apt }] }. 표 블록 없이 식에서만 써도 되고, 84㎡가 있는 무순위 공고도 된다
+//   resale         분양 뒤 실거래 { sgg, from, to, rows: [{ no, kind: apt|silv, apt }] }. 표 블록 없이 식에서만 써도 되고, 84㎡가 있는 무순위 공고도 된다. 한 공고에 여러 줄(이름이 바뀐 단지, 분양권 뒤의 매매)을 적으면 합쳐서 한 줄로 센다. 표에 일부만 실을 때는 블록에 rows: [공고번호]
 //   dong           동네별 84㎡ 매매 { sgg, from, to } — 블록 dong과 식 DONG에서 쓴다. resale이 없어도 된다
 //   블록           open · area · units · result · score(남은 세대 대신 면적별 최저 당첨 가점, 꼴과 from은 result와 같다) · resale · price · lotto(무순위 공고 표, rows: [공고번호]) · dong(동네별 실거래, rows: [[동 이름, 곁에 적을 말]] — 적은 순서 그대로)
 //                  · gu(구·군별 분양가와 거래, from: 이날부터 나온 공고, rows: [[구·군, 「공고 n건」 대신 적을 말]] — from부터 공고가 나온 구·군은 모두 있어야 한다) · again(1순위를 채운 단지의 다음 무순위, from) · table(직접 적은 표: head, rows, 「A|b」는 b가 아랫줄)
@@ -191,7 +191,7 @@ const inline = (t, d) => nowrap(esc(t).replace(LINK, (_, s, k) => `<a href="${es
 const grid = (cap, head, rows, wide, fit) => `<table class="tb${fit ? '" style="font-size:min(16px,3.85vw)' : ` c${head.length}`}"><caption>${esc(cap)}</caption>${wide ? `<colgroup>${wide.map((w) => `<col style="width:${w}%">`).join('')}</colgroup>` : ''}<thead><tr>${head.map((h) => `<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${rows.map((x) => (x.group ? `<tr class="g"><th scope="colgroup" colspan="${head.length - (x.more || []).length}">${x.group}</th>${(x.more || []).map((m) => `<th scope="col" style="font-size:14px;vertical-align:bottom">${m}</th>`).join('')}</tr>` : `<tr>${x.map((c) => `<td>${c}</td>`).join('')}</tr>`)).join('')}</tbody></table>`;
 const sm = (t) => `<small>${t}</small>`, nw = (t) => `<span class="az-nw">${t}</span>`, bare = (v) => won(v).replace('원', '');
 const rateCell = (x) => (x.under ? `<b class="u">${rateText(x.first.rate)}</b>` : rateText(x.first.rate)); // 노란 바탕 = 1순위 미달
-const nameOf = (cx, x) => { const t = esc(cx.d.short[x.no] || x.name), u = cx.d.live[x.no]; return u ? `<a href="${esc(u)}">${t}</a>` : t; };
+const blockNw = (h) => h.replace(/[A-Z]-\d+(?:블록)?/g, (m) => `<span class="az-nw">${m}</span>`), nameOf = (cx, x) => { const t = blockNw(esc(cx.d.short[x.no] || x.name)), u = cx.d.live[x.no]; return u ? `<a href="${esc(u)}">${t}</a>` : t; };
 
 /* ---------- 그림 ---------- */
 // 공식 조감도·투시도(data/zip_views.json)와 직접 모은 큰 그림(data/zip_front_photos/index.json). 그림마다 출처를 함께 적는다.
@@ -263,8 +263,8 @@ const BLOCKS = {
   })]), [36, 25, 19.5, 19.5], true),
   // 분양가와 실거래가의 차이: 0에서 왼쪽은 분양가보다 낮게, 오른쪽은 높게 거래된 곳
   resale: (cx, b) => {
-    const l = cx.d.resale.rows.map((x) => ({ x, s: cx.resale(x.no), q: cx.r(x.no) })), lo = Math.max(0, ...l.map(({ s }) => -s.diff)), hi = Math.max(0, ...l.map(({ s }) => s.diff)), pc = (v) => +((v / (lo + hi || 1)) * 100).toFixed(1);
-    return `<div class="rv" style="--z:${pc(lo)}%">${grid(b.caption, ['단지', '최근 거래 중앙값', '분양가와 차이'], l.map(({ x, s, q }) => [`${nameOf(cx, q)}${sm(`${dot(q.date)} 분양 ${nw(bare(q.p84.price))}`)}`, `${bare(s.mid)}${sm(`${x.kind === 'silv' ? '분양권' : '매매'} ${s.n}건`)}`, `<span>${s.diff < 0 ? '-' : '+'}${bare(Math.abs(s.diff))}</span><i${s.diff < 0 ? ' class="dn"' : ''} style="--w:${pc(Math.abs(s.diff))}%"></i>`]))}</div>`;
+    const all = cx.d.resale.rows, l = (b.rows || [...new Set(all.map((x) => x.no))]).map((no) => ({ kinds: [...new Set(all.filter((x) => x.no === no).map((x) => x.kind))], s: cx.resale(no), q: cx.r(no) })), lo = Math.max(0, ...l.map(({ s }) => -s.diff)), hi = Math.max(0, ...l.map(({ s }) => s.diff)), pc = (v) => +((v / (lo + hi || 1)) * 100).toFixed(1);
+    return `<div class="rv" style="--z:${pc(lo)}%">${grid(b.caption, ['단지', '최근 거래 중앙값', '분양가와 차이'], l.map(({ kinds, s, q }) => [`${nameOf(cx, q)}${sm(`${dot(q.date)} 분양 ${nw(bare(q.p84.price))}`)}`, `${bare(s.mid)}${sm(`${kinds.length > 1 ? '거래' : kinds[0] === 'silv' ? '분양권' : '매매'} ${s.n}건`)}`, `<span>${s.diff < 0 ? '-' : '+'}${bare(Math.abs(s.diff))}</span><i${s.diff < 0 ? ' class="dn"' : ''} style="--w:${pc(Math.abs(s.diff))}%"></i>`]))}</div>`;
   },
   price: (cx, b) => chart(cx, b),
   // 직접 적은 표: { caption, head: [열 이름], rows: [[칸]], wide?: [열 너비 %] }. 칸의 「A|b」는 b를 아랫줄 작은 글로, 빈칸은 줄표로. 숫자는 문장과 똑같이 nums·ref로 근거를 단다
@@ -297,7 +297,7 @@ export function yearBlocks(cx) {
   const cols = Array.from({ length: y1 - y0 + 1 }, (_, i) => [y0 + i, l.filter((x) => +x.date.slice(0, 4) === y0 + i).sort((a, b) => a.first.rate - b.first.rate)]), small = Math.max(...cols.map(([, c]) => c.length)) > 14;
   const rate = (x) => (x.first.rate >= 1000 ? n(Math.round(x.first.rate)) : rateText(x.first.rate).replace('대 1', '')), name = (x) => esc((cx.d.short[x.no] || plainName(x)).replace(/\s*\([^)]*\)/g, ''));
   const alt = `연도별 1순위 결과. ${cols.map(([y, c]) => (c.length ? `${y}년 ${c.length}건 가운데 ${c.filter((x) => x.under).length}건 미달` : `${y}년 공고 없음`)).join(', ')}.`;
-  return `<figure class="yb${small ? ' sm' : ''}"><p class="key"><span class="u">1순위 미달</span><span class="o">1대 1 이상</span></p><div role="img" aria-label="${alt}">${cols.map(([y, c]) => `<div>${c.map((x) => `<i${x.under ? ' class="u"' : ''}>${small ? '' : `<span>${name(x)}</span><b>${rate(x)}</b>`}</i>`).join('')}<em>${y}<small>년</small></em></div>`).join('')}</div><figcaption class="src">한 칸은 공고 하나를 뜻합니다.${small ? '' : ' 칸 안의 숫자는 1순위 경쟁률(몇 대 1)입니다.'}</figcaption></figure>`;
+  return `<figure class="yb${small ? ' sm' : ''}"><p class="key"><span class="u">1순위 미달</span><span class="o">1대 1 이상</span></p><div role="img" aria-label="${alt}">${cols.map(([y, c]) => `<div>${c.map((x) => `<i${x.under ? ' class="u"' : ''}>${small ? '' : `<span>${blockNw(name(x))}</span><b>${rate(x)}</b>`}</i>`).join('')}<em>${y}<small>년</small></em></div>`).join('')}</div><figcaption class="src">한 칸은 공고 하나를 뜻합니다.${small ? '' : ' 칸 안의 숫자는 1순위 경쟁률(몇 대 1)입니다.'}</figcaption></figure>`;
 }
 
 // 84㎡ 최고 분양가를 공고일 순서로 찍은 그림. 스크립트 없이 좁은 화면용·넓은 화면용 두 장을 두고 CSS로 하나만 보인다(한 장을 줄이면 휴대폰에서 글자가 7px이 된다)
@@ -318,7 +318,7 @@ function chart(cx, b) {
     const labels = (b.labels || []).filter((l) => l[k]).map((l) => { const q = cx.r(l.no), [dx, dy, a] = l[k], x = f(X(q.date) + dx), y = f(Y(q.p84.price) + dy); return `<text class="l" x="${x}" y="${y}" text-anchor="${a}"><tspan>${esc(l.text)}</tspan>${l.price === false ? '' : `<tspan class="v" x="${x}" dy="14">${bare(q.p84.price)}</tspan>`}</text>`; }).join('');
     return `<svg class="${k}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(b.alt)}">${grids}${years}${dots}${labels}</svg>`;
   };
-  return `<figure class="ch"><p class="key">${b.by ? `<span class="c">${esc(b.by.c)}</span><span class="m">${esc(b.by.m)}</span>` : `<span class="c">분양가상한제 적용</span><span class="m">미적용(${esc(b.off || '민간택지')})</span>`}</p>${draw(358, 380, 'n')}${draw(960, 420, 'w')}<figcaption class="src">${esc(b.note)}</figcaption></figure>`;
+  return `<figure class="ch"><p class="key">${b.by ? `<span class="c">${esc(b.by.c)}</span><span class="m">${esc(b.by.m)}</span>` : `<span class="c">분양가상한제 적용</span><span class="m">미적용(${esc(b.off || '민간택지')})</span>`}</p>${draw(358, 380, 'n')}${draw(960, 420, 'w')}<figcaption class="src">${nowrap(esc(b.note))}</figcaption></figure>`;
 }
 
 // 이 지역에서 그림이 있는 공고 넷까지(머리 그림에 쓴 것과 같은 단지는 빼고, 새 공고부터. 같은 단지인지는 재공고 표시와 「같은 날 같은 주소에서 나온 분양 공고」(84㎡와 지분적립형을 나누어 낸 광교 자연앤 센트레빌)로만 본다 — 이름으로 보면 한 브랜드의 여러 블록이 빠진다. 분양 공고로 넷이 차면 무순위는 뺀다). 하나뿐이면 넣지 않는다
@@ -363,7 +363,7 @@ ${secs.map((s) => s.h).filter(Boolean).join('\n')}
 // 문장마다 [글, 근거 묶음]. 표·그림 이름과 주석도 글로 본다
 const textsOf = (d) => [
   { at: '제목', s: { nums: d.titleNums || [] }, t: [d.title, d.description] }, { at: '도입', s: d.lead, t: d.lead.p },
-  ...d.sections.map((s) => ({ at: s.h, s, t: [s.h, ...s.body.flatMap((x) => (typeof x === 'string' ? [x] : x.ul || (x.src ? [x.src] : [x.caption, x.note, x.alt, x.by?.c, x.by?.m, ...(x.block === 'lotto' ? [] : ['dong', 'gu', 'table'].includes(x.block) ? [...(x.head || []), ...x.rows.flat()] : (x.rows || []).map((y) => y[0])), ...(x.labels || []).map((l) => l.text)].filter(Boolean))))] })),
+  ...d.sections.map((s) => ({ at: s.h, s, t: [s.h, ...s.body.flatMap((x) => (typeof x === 'string' ? [x] : x.ul || (x.src ? [x.src] : [x.caption, x.note, x.alt, x.by?.c, x.by?.m, ...(['lotto', 'resale'].includes(x.block) ? [] : ['dong', 'gu', 'table'].includes(x.block) ? [...(x.head || []), ...x.rows.flat()] : (x.rows || []).map((y) => y[0])), ...(x.labels || []).map((l) => l.text)].filter(Boolean))))] })),
 ];
 // 숫자로 세지 않는 것: 블록 이름(A-10·B6), 생활권 이름(5-1생활권), 순위, 면적(그 지역 주택형에 있는지는 따로 본다), 3.3㎡당
 const strip = (t) => t.replace(/3\.3㎡당/g, '').replace(/(?<![\d-])\d-\d생활권/g, '').replace(/[A-Z]-?\d+/g, '').replace(/[12]·?2?순위/g, '');
