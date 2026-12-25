@@ -9,7 +9,7 @@
   "hwaseong": {"name":"화성·동탄","page":"/동탄-청약/"},
   "suwon": {"name":"수원·광교","page":"/수원-청약/"},
   "bucheon": {"name":"부천","page":"/부천-청약/"},
-  "namyangju": {"name":"남양주","page":null},
+  "namyangju": {"name":"남양주","page":"/남양주-청약/"},
   "pyeongtaek": {"name":"평택","page":null}
  },
  "posts": [
