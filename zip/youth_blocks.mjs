@@ -58,7 +58,7 @@ export const YBLOCKS = { yopen, yweek, ybands, ytable, yagain };
 
 /* ---------- 그림 ---------- */
 const PIC = 'data/youth/pic', webOf = async () => JSON.parse(await readFile(join(ROOT, PIC, 'web/index.json'), 'utf8').catch(() => '{}'));
-// hub.mjs loadPictures와 같은 꼴 { 단지 번호: { url, local, w, h, label, credit } }. url은 sitePictures()가 data/zip_front_media.json의 같은 번호에서 채운다(올리는 길은 아직 없다)
+// hub.mjs loadPictures와 같은 꼴 { 단지 번호: { url, local, w, h, label, credit } }. url은 sitePictures()가 data/zip_front_media.json의 같은 번호에서 채운다(올리는 파일은 data/zip_front_photos의 같은 번호, zip/live.mjs --add youth)
 export async function youthPictures(pics = []) {
   const web = await webOf();
   return Object.fromEntries(pics.filter((p) => web[p.file]).map((p) => [p.code, { url: null, local: `../../${PIC}/web/${web[p.file].name}`, w: web[p.file].w, h: web[p.file].h, label: p.credit.split(' · ')[0], credit: p.credit }]));

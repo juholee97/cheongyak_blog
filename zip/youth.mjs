@@ -1,6 +1,7 @@
 // 서울시 청년안심주택 자료(soco.seoul.go.kr/youth, 공식 API 없음 — 화면이 쓰는 목록 JSON과 단지 화면을 읽는다). 2026-12-26
 // node zip/youth.mjs --fetch            모집공고 목록 + 단지 화면 전부 → data/youth/*.json (약 170번, 1분 남짓)
 // node zip/youth.mjs --fetch --recent   새 모집공고만(받아 둔 것과 만날 때까지) + 처음 보는 단지만
+// node zip/youth.mjs --daily            매일 실행(front.mjs updateInner)이 부른다: 평소엔 --recent, 단지 화면을 받은 지 7일이 넘으면 전부
 // node zip/youth.mjs --table            받아 둔 자료로 단지별 요약을 찍는다
 // node zip/youth.mjs --market           국토부 전월세 신고(data/rtms_cache, 없는 달만 받는다)로 서울시 표가 실제 계약과 맞는지와 보증금·월세 전환율을 계산 → data/youth/market.json
 // node zip/youth.mjs --check            읽기·계산 점검(네트워크 없음)
@@ -38,6 +39,7 @@ export function complexOf(html, row) {
 }
 
 async function fetchAll(recent) {
+  if (recent === 'daily') { const rows = (await json('complexes.json', { rows: [] })).rows.filter((x) => x.rows.length), week = new Date(Date.now() + 9 * 36e5 - 7 * 864e5).toISOString().slice(0, 10); recent = rows.length > 0 && rows.every((x) => x.at > week); }
   await mkdir(DIR, { recursive: true });
   const at = new Date(Date.now() + 9 * 36e5).toISOString().slice(0, 10), old = await json('notices.json', { rows: [] }), seen = new Set(old.rows.map((x) => x.boardId)), fresh = [];
   for (let page = 1; page <= 80; page++) {
@@ -50,6 +52,8 @@ async function fetchAll(recent) {
   console.log(`모집공고 ${rows.length}건(새로 ${fresh.length}) ${rows.at(-1).date}~${rows[0].date}`);
   const { resultList } = JSON.parse(await get('/pgm/home/yohome/yoHomeListJson.json', 'pageNum=1&rowCount=300&searchPresale=&searchTheme=&searchMovinHoman=&searchHouseType=&searchHouseForm=&searchAdresGu=&searchSil=&searchWrd=')), was = await json('complexes.json', { rows: [] }), out = [];
   for (const r of resultList) { const keep = recent && was.rows.find((x) => x.code === r.homeCode && x.rows.length); out.push(keep || { ...complexOf(await get(`/pgm/home/yohome/view.do?menuNo=400002&homeCode=${r.homeCode}`), r), at }); }
+  // 누리집이 바뀌거나 잠깐 비어 단지가 크게 줄면 받아 둔 것을 지키고 멈춘다
+  const full = (l) => l.filter((x) => x.rows.length).length; if (full(out) < full(was.rows) * 0.9) throw new Error(`임대료 표가 있는 단지가 ${full(was.rows)}곳에서 ${full(out)}곳으로 줄어 저장하지 않음`);
   await writeFile(join(DIR, 'complexes.json'), JSON.stringify({ at, rows: out }, null, 1));
   console.log(`단지 ${out.length}곳, 임대료 표 있음 ${out.filter((x) => x.rows.length).length}곳, 줄 ${out.reduce((t, x) => t + x.rows.length, 0)}개`);
 }
@@ -237,6 +241,7 @@ if (process.argv[1]?.endsWith('youth.mjs')) {
   const a = process.argv.slice(2);
   (async () => { // 맨 바깥에서 await하면 --check가 부르는 youth_blocks → hub.mjs → 이 파일이 서로를 기다린다
   if (a.includes('--fetch')) await fetchAll(a.includes('--recent'));
+  if (a.includes('--daily')) await fetchAll('daily');
   if (a.includes('--market')) await market();
   if (a.includes('--check')) await check();
   if (a.includes('--table')) for (const x of (await json('complexes.json', { rows: [] })).rows) { const g = x.rows.filter((r) => r.kind === '일반공급'); console.log([x.code, x.gu, x.name, x.first, x.scale, `특${x.special} 일${x.general} 줄${x.rows.length}`, g[0] ? `${g[0].type} ${g[0].dep}/${g[0].rent}/${g[0].fee}` : '-'].join(' | ')); }

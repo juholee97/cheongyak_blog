@@ -1,4 +1,4 @@
-/* 「청년안심주택」 페이지의 블록(zip/youth_blocks.mjs). zip/inner.css 뒤에 붙는다. 색·글꼴·직각 모서리는 그 파일의 것만 쓴다 */
+/* 「청년안심주택」 페이지의 블록(zip/youth_blocks.mjs). hub.mjs open()이 이 페이지 본문 맨 앞에 싣는다(< 글자를 쓰지 않는다). 색·글꼴·직각 모서리는 그 파일의 것만 쓴다 */
 .az-rg .yc{font-size:17px;font-weight:600;margin-bottom:14px}
 .az-rg [class^="s-y"]>.tx.pre{max-width:44em}
 /* 접수 일정: 노란 칸에 날짜, 그 옆에 그날 시작하는 단지 */

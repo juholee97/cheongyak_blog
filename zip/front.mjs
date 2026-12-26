@@ -21,7 +21,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 // 공개 스위치. 셋을 함께 켜고 node zip/live.mjs --go로 올린다(순서와 되돌리기는 그 파일 머리)
 export const FRONT_LIVE = true; // 새 첫 화면·안쪽 머리
 export const RESULTS_NATIONWIDE = true; // /results/ = 전국 결과 페이지. 그 전엔 「올해 청약 결과 모두 보기」가 사실이 아니다
-export const HUBS_LIVE = ['siheung', 'sejong', 'busan', 'hwaseong', 'incheon', 'seoul', 'suwon', 'bucheon', 'namyangju', 'pyeongtaek', 'newlywed']; // 공개한 지역 페이지의 키(zip/hubs/<키>.json). 매일 실행이 다시 만드는 것도 이 목록뿐
+export const HUBS_LIVE = ['siheung', 'sejong', 'busan', 'hwaseong', 'incheon', 'seoul', 'suwon', 'bucheon', 'namyangju', 'pyeongtaek', 'newlywed', 'youth']; // 공개한 지역 페이지의 키(zip/hubs/<키>.json). 매일 실행이 다시 만드는 것도 이 목록뿐
 // 새 화면이 쓰는 워드프레스 사용자 템플릿 이름. 페이지의 template 값으로 고른다 — 본문·제목·틀이 한 번의 저장으로 같이 바뀌고 같이 돌아온다
 export const FRONT_TPL = 'az-front', INNER_TPL = 'az-inner';
 // 첫 화면의 워드프레스 주소·제목(지금과 같음)과 검색 설명. 설명은 발췌문으로 보낸다(Rank Math가 발췌문을 meta description으로 쓴다)
@@ -535,12 +535,17 @@ export async function innerPage(which, today, site) {
   for (const [, u] of o.html.matchAll(/href="([^"]*)"/g)) assert.ok(!u.startsWith(SITE) || u === `${SITE}/` || site.published.has(norm(u)), `공개된 글이 아닌 링크 ${u}`);
   return { ...o, html: block(o.html) };
 }
+// 청년안심주택 자료를 받는다(zip/youth.mjs --daily). 못 받으면 받아 둔 자료로 만들고, 이틀 넘게 묵은 자료면 글 검사가 막는다
+async function refreshYouth() {
+  const { spawnSync } = await import('node:child_process'), r = spawnSync(process.execPath, [join(ROOT, 'zip/youth.mjs'), '--daily'], { cwd: ROOT, encoding: 'utf8', timeout: 300e3, windowsHide: true });
+  if (r.status !== 0) console.log(`청년안심주택 자료를 새로 받지 못함: ${`${r.stderr || ''}\n${r.error?.message || ''}`.split('\n').find((l) => /Error|못|ETIMEDOUT/.test(l)) || '까닭 모름'}`);
+}
 // 매일 실행이 부른다: 이미 새 틀로 공개된 안쪽 페이지를 다시 만들어 올린다. 못 만들면 한 줄을 남기고 지금 공개된 것을 그대로 둔다(던지지 않는다)
 export async function updateInner(which, today = kst()) {
   try {
     await deps();
     const page = await onTemplate(which === 'results' ? 'results' : (await hubSlugs())[which], INNER_TPL);
-    await refreshOnce(today);
+    await refreshOnce(today); if (which === 'youth') await refreshYouth();
     const o = await innerPage(which, today, await published()), body = { title: o.title, content: o.html, excerpt: o.description }, same = (p) => Object.keys(body).every((k) => p[k].raw === body[k]);
     if (which === 'results') { const ids = [...page.content.raw.matchAll(/ id="(r-[^"]+)"/g)].map((m) => m[1]).filter((id) => !o.html.includes(` id="${id}"`)); assert.ok(!ids.length, `없어지는 자리 ${ids.join(', ')}`); }
     if (!same(page)) await wp(`pages/${page.id}`, { method: 'POST', body });

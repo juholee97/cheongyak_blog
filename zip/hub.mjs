@@ -440,7 +440,8 @@ const textsOf = (d) => [
 // 숫자로 세지 않는 것: 블록 이름(A-10·B6·A-57-2)과 그 앞 지구 이름의 숫자(성남복정2 A-1), 생활권 이름(5-1생활권), 순위, 면적(그 지역 주택형에 있는지는 따로 본다), 3.3㎡당
 const strip = (t) => t.replace(/3\.3㎡당/g, '').replace(/(?<![\d-])\d-\d생활권/g, '').replace(/(?:(?<=[가-힣])\d+ )?[A-Z]-?\d+(?:-\d+)?/g, '').replace(/[12]·?2?순위/g, '');
 
-export function lint(cx, html, posts) {
+export function lint(cx, page, posts) {
+  const html = page.replace(/^<style>[^<]*<\/style>\n/, ''); // 청년안심주택 본문 앞의 스타일은 글이 아니다
   const vals = valsOf(cx), d = filled(cx.d, vals), blank = textsOf(filled(cx.d, vals, ' ')), issues = [], areas = new Set(cx.list.flatMap((x) => x.types.map((t) => Math.floor(t.area)))), nosOf = (g) => (Array.isArray(d.groups[g]) ? d.groups[g] : cx.G[g].map((x) => x.no));
   // {{이름}}: 오늘 안 보이는 글(when·until·else·after)까지 본다. 못 내는 값은 보이는 글에 쓰였을 때만 — 열린 공고가 있을 때만 맞는 식을 when으로 감싼 것은 괜찮다
   const named = (o) => [...JSON.stringify(o).matchAll(VAL)].map((m) => m[1]), shown = named([cx.d.lead, cx.d.sections, cx.d.figures]), used = new Set([...shown, ...named({ ...cx.text, vals: 0 })]);
@@ -544,7 +545,7 @@ export function lint(cx, html, posts) {
   if ((html.match(/<img /g) || []).length !== (html.match(/<figcaption>[^<]*(?:조감도|투시도)[^<]* · |<p class="c">(?:조감도|투시도)[^<]* · /g) || []).length) issues.push('출처가 없는 그림이 있음');
   if (/undefined|NaN|\[object|\[\[|\]\]|\{\{|\}\}|Infinity/.test(html)) issues.push(`빈 값이나 표시가 남음: ${html.match(/.{0,40}(?:undefined|NaN|\[object|\[\[|\]\]|\{\{|\}\}|Infinity)/)[0]}`);
   for (const m of html.matchAll(/(\d+)월 ?(\d+)?일?/g)) if (+m[1] < 1 || +m[1] > 12 || +(m[2] || 1) > 31) issues.push(`없는 날짜 「${m[0]}」`);
-  const size = Buffer.byteLength(html);
+  const size = Buffer.byteLength(page);
   if (size > 110e3) issues.push(`본문 ${size}바이트 — 116KB 한도에 가까움`);
   return [...new Set(issues)];
 }
@@ -557,15 +558,16 @@ export async function open(key, today = kst(), picAt = 'url', given) {
   for (const k of keys) posts[k] = await readFile(join(ROOT, `data/zip_deep/${k}.json`), 'utf8').catch(() => '');
   cx.hubs = {}; // [[h:글자|키]]가 가리키는 지역 페이지 주소. 쓰다 만 지역 파일 때문에 이 페이지가 멈추지 않게, 못 읽으면 없는 키로 본다
   for (const [, , k] of JSON.stringify(text).matchAll(HUB)) { const { slug } = await readFile(join(ROOT, `zip/hubs/${k}.json`), 'utf8').then(JSON.parse).catch(() => ({})); if (slug) cx.hubs[k] = siteUrl(slug); }
-  return { d, cx, posts, html: render(cx) };
+  // 청년안심주택 블록의 모양은 이 페이지 본문에 싣는다. inner.css에 넣으면 같은 틀을 쓰는 다른 페이지까지 모두 받는다
+  const css = Y ? (await readFile(join(ROOT, 'zip/inner_youth.css'), 'utf8')).replace(/\/\*[\s\S]*?\*\//g, '').replace(/\s*\n\s*/g, '') : '';
+  return { d, cx, posts, html: `${css && `<style>${css}</style>\n`}${render(cx)}` };
 }
 
 export async function preview(key, today, given) {
   const file = given || JSON.parse(await readFile(join(ROOT, `zip/hubs/${key}.json`), 'utf8')); if (file.youth) await shrinkPictures(file.pics);
-  const { d, cx, html } = await open(key, today, 'local', given), out = join(OUT, `${key}.html`);
-  const css = cx.Y ? await readFile(join(ROOT, 'zip/inner_youth.css'), 'utf8') : ''; // 아직 사이트에 나가는 길이 없는 스타일. inner.css보다 뒤에 붙인다
+  const { d, html } = await open(key, today, 'local', given), out = join(OUT, `${key}.html`);
   await mkdir(OUT, { recursive: true });
-  await writeFile(out, (await innerShell(d.title, d.description, html)).replace('</body>', () => (cx.Y ? `<style>\n${css}</style></body>` : '</body>')));
+  await writeFile(out, await innerShell(d.title, d.description, html));
   console.log(`${out} (본문 ${n(Buffer.byteLength(html))}바이트)`);
 }
 export async function shot(key) {
