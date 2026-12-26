@@ -86,9 +86,9 @@ export function tool(io) {
     else {
       if (robotsOf(v.html) === 'noindex') stop.push('페이지가 검색 제외(noindex)');
       const h = await json(`zip/hubs/${region}.json`), sets = Object.values(h?.groups || {});
-      // 다루는 공고: 묶음에 든 것과 글의 식이 직접 부르는 번호 r('…')(예: 표에는 없고 문장에만 나오는 무순위)
+      // 다루는 공고: 묶음에 든 것과 글의 식이 직접 부르는 번호 r('…')(예: 표에는 없고 문장에만 나오는 무순위). 청년안심주택 페이지는 공고 번호가 아니라 단지로 묶어서 이름만 본다
       const made = sets.some((g) => typeof g === 'string') ? await io.groups(region).catch((e) => { stop.push(`지역 페이지 묶음을 계산하지 못함: ${e.message}`); return []; }) : [];
-      const covers = h && new Set([...sets.filter(Array.isArray).flat(), ...made, ...[...JSON.stringify(h).matchAll(/\br\('(\d+)'\)/g)].map((m) => m[1])]);
+      const covers = h && !h.youth && new Set([...sets.filter(Array.isArray).flat(), ...made, ...[...JSON.stringify(h).matchAll(/\br\('(\d+)'\)/g)].map((m) => m[1])]);
       for (const p of rows) {
         const no = missing(body, p.mention);
         if (no.length) add(p.key, `지역 페이지에 이름이 없음: ${no.join(', ')}`);
