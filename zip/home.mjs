@@ -21,7 +21,7 @@ import { load, record, records, receiptOf } from './apply_data.mjs';
 import { rateText, loadPictures, pictureOf, pictureTag } from './hub.mjs';
 import { ROOT } from '../tistory/common.mjs';
 
-const OUT = join(ROOT, 'preview/rebuild_20261224'), LIMIT = 110e3; // 워드프레스 본문 한도 116KB 앞에서 멈춘다
+const OUT = join(ROOT, 'preview/rebuild_20261224'), LIMIT = 112e3; // 워드프레스 본문 한도 116KB 앞에서 멈춘다
 const kst = () => new Date(Date.now() + 9 * 36e5).toISOString().slice(0, 10);
 const n = (v) => v.toLocaleString('ko-KR'), sum = (a, f) => a.reduce((t, x) => t + f(x), 0);
 const median = (a) => { const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
@@ -179,7 +179,7 @@ ${regions}
   const lean = ` 분양가와 최저 가점은 ${year}년 표에만 적었습니다.`, included = past.length ? (from === '01' ? `표에는 ${year}년과 ${year - 1}년에 나온 공고를 넣었습니다.${lean}` : `표에는 ${year}년에 나온 공고와 ${year - 1}년 7월 이후에 나온 공고를 넣었습니다.${lean}`) : `표에는 ${year}년에 나온 공고를 넣었습니다.`;
   return `<div class="az-inn az-rs">
 <header class="top"><h1>${year}년 <span class="az-nw">전국 청약 결과</span></h1><p class="fig" aria-hidden="true">${Math.round((s.under / s.n) * 100)}<small>%</small></p><p class="ld">${year}년에 나온 분양 공고 가운데 접수가 끝나고 경쟁률이 공개된 것은 ${nw(`${n(s.n)}건입니다.`)} 이 가운데 <b>${nw(`${n(s.under)}건(${Math.round((s.under / s.n) * 100)}%)`)}이 1순위에서 미달되었습니다.</b></p></header>
-<section class="ls" id="list"><div class="lh"><h2>지역별 결과</h2><p>지역을 누르면 그 지역의 공고별 결과를 볼 수 있습니다. 단지 이름으로 찾으려면 「모든 공고 펼치기」를 누른 뒤 브라우저의 찾기 기능을 쓰면 됩니다.</p></div>
+<section class="ls" id="list"><div class="lh"><h2>지역별 결과</h2><p>지역을 누르면 그 지역의 공고별 결과를 볼 수 있습니다. 단지 이름으로 찾으려면 「모든 공고 펼치기」를 누른 뒤 브라우저의 찾기 기능을 쓰면 됩니다.</p>${hubs.has('newlywed') ? `<p>신혼희망타운은 이 표에 없습니다. LH가 따로 발표한 결과를 모아 ${link(urls.hub('newlywed'), '신혼희망타운 페이지')}에 정리했습니다.</p>` : ''}</div>
 <div class="pk">${picker}<p class="key"><span class="u">1순위 미달</span><span class="o">1대 1 이상</span><span class="w">한 칸은 공고 하나를 뜻합니다.</span></p></div>
 ${lists.map(block).join('\n')}
 <p class="src">${included} 그보다 먼저 나온 공고는 아래 연도별 표에 비율로만 정리했습니다. 1순위 경쟁률은 해당지역과 기타지역 신청을 더해 일반공급 세대수로 나눈 값입니다. 특별공급에서 남아 넘어온 세대도 일반공급에 들어 있습니다. 남은 세대는 2순위 신청까지 더해도 모자란 수이며, 계약하지 않은 세대는 알 수 없습니다. 최저 가점은 주택형과 거주지역을 통틀어 가장 낮은 당첨 점수이고, 줄표(-)로 적은 곳은 가점으로 뽑은 기록이 없습니다.</p></section>
@@ -313,6 +313,7 @@ export function buildResults(cx, base, hubs = {}) {
   for (const [, u] of html.matchAll(/href="([^"]*)"/g)) if (!/^(#|https:\/\/)/.test(u) || (u.startsWith(base) && !ok.includes(u))) throw new Error(`공개된 주소가 아닌 링크 ${u}`);
   // 결과가 있는 지역은 지역 페이지로 가는 링크가 있어야 한다
   for (const g of REGIONS) if (hubs[g.key] && list.some((x) => inRegion(g, x)) && !html.includes(`href="${esc(hubs[g.key])}"`)) throw new Error(`지역 페이지 링크가 없음 ${g.key}`);
+  if (hubs.newlywed && !html.includes(`href="${esc(hubs.newlywed)}"`)) throw new Error('신혼희망타운 페이지 링크가 없음');
   for (const [, u] of html.matchAll(/<img src="([^"]*)"/g)) if (!u.startsWith('https://')) throw new Error(`사이트에 없는 그림 ${u}`);
   return { title: PAGES.results.title(cx), description: PAGES.results.desc, html };
 }

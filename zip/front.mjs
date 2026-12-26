@@ -255,6 +255,24 @@ function whyOf({ list: all, rated }, linked) {
   return out;
 }
 
+/* ---------- 신혼희망타운 칸(2026-12-26) ---------- */
+// 청약홈에는 경쟁률이 없어 신혼희망타운 페이지(zip/hubs/newlywed.json)가 모은 LH 발표 값에서 가장 높은 곳과 낮은 곳을 가져온다. 못 읽으면 한 줄을 남기고 그 칸만 뺀다
+const KIND = 'newlywed', KIND_FROM = '2023';
+export async function kindFacts(today) {
+  try {
+    const { cx, html } = await (await import('./hub.mjs')).open(KIND, today), list = cx.PAIRS.map((p) => p.x).filter((x) => x.date >= KIND_FROM && x.first), by = [...list].sort((a, b) => b.first.rate - a.first.rate);
+    const one = (x) => { const name = cx.d.short[x.no]; assert.ok(name, `짧은 이름이 없음 ${x.no}`); return { no: x.no, rate: x.first.rate, name: `${name.replace(/\s*\([^)]*\)/g, '')}${/\d$/.test(name) ? '블록' : ''}` }; };
+    assert.ok(by.length >= 10, `결과 ${by.length}곳`);
+    return { n: by.length, hi: one(by[0]), lo: one(by.at(-1)), names: Object.fromEntries(list.map((x) => [x.no, one(x).name])), nos: [by.at(-1).no, by[0].no, ...[...list].sort((a, b) => (a.date < b.date ? 1 : -1)).map((x) => x.no)], page: html };
+  } catch (e) { console.log(`첫 화면의 신혼희망타운 칸을 빼고 만듦: ${String(e.message).split('\n')[0]}`); return null; }
+}
+const kindBand = (k, p, url) => { const num = (r) => rateText(r).replace('대 1', '<small>대 1</small>'), cell = (t, x) => `<div><dt>${t}</dt><dd class="v">${num(x.rate)}</dd><dd>${keep(x.name)}</dd></div>`;
+  return `<section class="hp-kind${p ? '' : ' np'}" aria-labelledby="hp-kind"><div class="hp-kind-t"><h2 id="hp-kind">신혼희망타운 경쟁률은 ${nw('청약홈에 나오지 않습니다')}</h2><p>LH가 직접 접수하고 결과도 단지마다 따로 발표합니다. ${KIND_FROM}년 이후 공고가 나온 ${n(k.n)}곳의 경쟁률을 ${k.hi.rate >= 10 && k.lo.rate < 1 ? '모아 보니, 단지에 따라 차이가 컸습니다.' : '모두 모았습니다.'}</p>
+<dl>${cell('가장 높았던 곳', k.hi)}${cell('가장 낮았던 곳', k.lo)}</dl>
+<a class="hp-go" href="${esc(url)}">신혼희망타운 경쟁률 모두 보기</a></div>${p ? `
+<figure>${img(p, `${k.names[p.no]} 신혼희망타운 ${p.label}`, '(min-width:1000px) 47vw, 100vw', 'tile')}<figcaption>${esc(`${k.names[p.no]} ${p.credit}`)}</figcaption></figure>` : ''}</section>
+`; };
+
 /* ---------- 첫 화면 ---------- */
 const top = (when) => `<header class="hp-top"><a class="hp-logo" href="${SITE}/" aria-label="우리의 집"><ruby>우리<rt aria-hidden="true">aulee</rt></ruby>의 <ruby>집<rt aria-hidden="true">zip</rt></ruby></a><nav aria-label="주 메뉴"><a href="#open">청약 일정</a><a href="#rate">${when} 경쟁률</a><a href="#area">지역별 분양가</a><a href="${SITE}/method/">비교 기준</a></nav></header>`;
 async function render(cx, pics) {
@@ -380,6 +398,10 @@ ${feat.length > 1 ? `<fieldset class="hp-pick"><legend>사진으로 볼 단지 �
 ${ask}
 ${more}</section>` : `<section class="hp-res"><div class="hp-res-h"><h2>최근 한 달 사이에 결과가 나온 공고가 없습니다</h2></div>${posts}${more}</section>`;
 
+  // 신혼희망타운 칸의 그림을 먼저 골라, 바로 위 지역 띠에 같은 그림이 나오지 않게 한다
+  const kind = cx.kind && hubs.has(KIND) ? cx.kind : null, kindPic = kind && kind.nos.filter((no) => !used.has(no)).map((no) => pics.load(no)).find(Boolean) || null;
+  if (kindPic) used.add(kindPic.no);
+
   /* 지역: 그림 띠를 고르면 넓어진다 */
   const regionPic = async (g) => { const c = []; for (const no of pics.nos) { const x = pics.byNo.get(no); if (x && inRegion(g, x)) c.push([x.date, no]); } for (const [, no] of c.sort((a, b) => (a[0] !== b[0] ? (a[0] < b[0] ? 1 : -1) : a[1] < b[1] ? 1 : -1))) if (!used.has(no)) { used.add(no); return pics.load(no); } return c[0] ? pics.load(c[0][1]) : null; };
   const st = [], AREA_MAX = 4; // PC 지역 띠는 높이가 560px라 다섯 줄부터 지역 이름과 글자가 겹친다(2026-12-26 서울 6곳). 나머지는 위의 접수 일정과 지역 페이지에 있다
@@ -404,7 +426,7 @@ ${results}
 ${area}
 </fieldset>
 <details class="hp-note"><summary>지역별 분양가 기준</summary><p>지역마다 가장 최근에 나온 분양 공고에서 84㎡ 최고 분양가를 가져왔습니다. 같은 날 공고가 여러 건 나온 지역은 공고별 최고 분양가 가운데 가장 낮은 금액과 가장 높은 금액을 함께 적었습니다. 미달은 1순위 신청이 일반공급 세대수보다 적었다는 뜻입니다. 신혼희망타운, 지분적립형, 토지임대부, 조합원 취소분은 조건이 달라 넣지 않았습니다.</p></details></section>
-<section class="hp-about" aria-labelledby="hp-about"><h2 id="hp-about">청약홈 자료로 만드는 청약 블로그입니다</h2><div><p>‘우리의 집’은 청약홈에 공개된 분양 공고와 경쟁률을 모아 알기 쉽게 풀어 쓰는 블로그입니다. ${dot(start).replace('.', '년 ')}월 공고부터 모았고, 지금 보시는 화면은 ${md(cx.at)}에 받은 자료를 기준으로 합니다.${cx.notes.length ? ' 제도가 바뀌거나 큰 이슈가 있을 때는 정부 발표를 확인해 따로 정리합니다.' : ''}</p><p>청약이나 투자를 권하는 글이 아닙니다. 신청하기 전에는 입주자모집공고 원문을 꼭 확인하시기 바랍니다.</p>${open.length ? notes : ''}<nav class="hp-links" aria-label="사이트 안내"><a href="${SITE}/about/">소개</a><a href="${SITE}/method/">비교 기준</a><a href="${SITE}/privacy/">개인정보처리방침</a></nav></div></section>
+${kind ? kindBand(kind, kindPic, urls.hub(KIND)) : ''}<section class="hp-about" aria-labelledby="hp-about"><h2 id="hp-about">청약홈 자료로 만드는 청약 블로그입니다</h2><div><p>‘우리의 집’은 청약홈에 공개된 분양 공고와 경쟁률을 모아 알기 쉽게 풀어 쓰는 블로그입니다. ${dot(start).replace('.', '년 ')}월 공고부터 모았고, 지금 보시는 화면은 ${md(cx.at)}에 받은 자료를 기준으로 합니다.${cx.notes.length ? ' 제도가 바뀌거나 큰 이슈가 있을 때는 정부 발표를 확인해 따로 정리합니다.' : ''}</p><p>청약이나 투자를 권하는 글이 아닙니다. 신청하기 전에는 입주자모집공고 원문을 꼭 확인하시기 바랍니다.</p>${open.length ? notes : ''}<nav class="hp-links" aria-label="사이트 안내"><a href="${SITE}/about/">소개</a><a href="${SITE}/method/">비교 기준</a><a href="${SITE}/privacy/">개인정보처리방침</a></nav></div></section>
 </div>`;
   return { html, open, feat, rec, ch, why };
 }
@@ -440,10 +462,10 @@ function verify(cx, { html, open, rec, ch }, css, { samples, local }) {
   return checkChart(ch, css);
 }
 // 첫 화면 본문. media = mediaFor()가 돌려준 그림만 쓴다(없으면 그림 없는 칸으로). data = 점검용으로 만든 자료(없으면 받아 둔 청약홈 자료)
-export async function buildFront({ today = kst(), urls = LINKS, media = {}, notes = [], ask = {}, samples = false, local = false, data = null } = {}) {
+export async function buildFront({ today = kst(), urls = LINKS, media = {}, notes = [], ask = {}, kind = null, samples = false, local = false, data = null } = {}) {
   await deps();
   const css = await readFile(join(ROOT, 'zip/front.css'), 'utf8'), base = data || { ...await context(today), retired: await loadRetired() }, u = { ...LINKS, ...urls };
-  const cx = { ...base, today, notes: pickNotes(notes, today, samples), topics: ask, hubs: new Set(Object.keys(u.hubs)), urls: { ...u, hub: (k) => u.hubs[k] } }, pics = pictures(cx.all, media), r = await render(cx, pics), chart = verify(cx, r, css, { samples, local }), per = periodOf(cx.all, today);
+  const cx = { ...base, today, notes: pickNotes(notes, today, samples), topics: ask, kind, hubs: new Set(Object.keys(u.hubs)), urls: { ...u, hub: (k) => u.hubs[k] } }, pics = pictures(cx.all, media), r = await render(cx, pics), chart = verify(cx, r, css, { samples, local }), per = periodOf(cx.all, today);
   const facts = { today, at: cx.at, h1: text1(r.html.match(/<h1[^>]*>(.*?)<\/h1>/)[1]).trim(), open: r.open.length, hero: r.feat.map((o) => o.x.no), rated: per.list.length, year: per.y, cells: chart.cells, under: chart.under, rec: r.rec.length, recUnder: r.rec.filter((x) => x.under).length, left: leftSum(r.rec), why: r.why.counts || null, regions: Object.fromEntries(REGIONS.map((g) => { const l = per.list.filter((x) => inRegion(g, x)); return [g.key, [underOf(l), l.length]]; })), heads: r.ch.heads, posts: [...r.html.matchAll(/<li><a href="(https:\/\/auleezip[^"]+)"/g)].length, images: (r.html.match(/<img /g) || []).length, notes: cx.notes.length, bytes: Buffer.byteLength(r.html), cssBytes: Buffer.byteLength(css) };
   assert.equal(facts.cells, facts.rated); assert.equal(facts.under, underOf(per.list));
   return { html: r.html, css, needs: [...pics.needs].map(([no, alt]) => ({ no, alt })), facts };
@@ -477,7 +499,7 @@ export const refreshOnce = (today = kst()) => (fresh ||= (async () => {
 // 그림을 고르고(올리고) 본문을 만든다. 만든 뒤 쓰는 그림이 고른 그림을 벗어나지 않는지 본다. site = published() 결과
 export async function produce(today, { upload, extra = {}, site }) {
   await deps();
-  const cat = await catalogue(), t = await texts(), urls = { ...LINKS, ...(site || await published()) }, plan = await buildFront({ today, urls, media: await planMedia(cat), ...t, ...extra });
+  const cat = await catalogue(), urls = { ...LINKS, ...(site || await published()) }, t = { ...await texts(), kind: urls.hubs[KIND] ? await kindFacts(today) : null }, plan = await buildFront({ today, urls, media: await planMedia(cat), ...t, ...extra });
   const m = await mediaFor(plan.needs, { upload }), out = await buildFront({ today, urls, media: m.media, ...t, ...extra });
   assert.ok(out.needs.every(({ no }) => m.media[no]));
   return { ...out, m };
@@ -504,7 +526,7 @@ async function onTemplate(slug, tpl) {
 export async function innerPage(which, today, site) {
   await deps();
   let o;
-  if (which === 'results') { const { buildResults } = await import('./home.mjs'), hubs = Object.fromEntries(Object.entries(site.hubs).filter(([k]) => REGIONS.some((g) => g.key === k))); o = { slug: 'results', ...buildResults(await context(today), SITE, hubs) }; }
+  if (which === 'results') { const { buildResults } = await import('./home.mjs'), hubs = Object.fromEntries(Object.entries(site.hubs).filter(([k]) => k === KIND || REGIONS.some((g) => g.key === k))); o = { slug: 'results', ...buildResults(await context(today), SITE, hubs) }; }
   else {
     const hub = await import('./hub.mjs'), { d, cx, posts, html } = await hub.open(which, today), bad = hub.lint(cx, html, posts);
     assert.ok(!bad.length, `${bad.slice(0, 3).join(' / ')}${bad.length > 3 ? ` 외 ${bad.length - 3}건` : ''}`);
@@ -555,7 +577,7 @@ async function preview({ name, today, samples, shell }) {
   let media = await localMedia(cat), data = { ...await context(today), retired: await loadRetired() };
   if (name) data = CASES[name](data);
   if (name === 'bare') for (const o of openList(data.all, data.today, data.verified)) for (let p; (p = await pictures(data.all, media).of(o.x));) { media = { ...media }; delete media[p.no]; } // 같은 단지의 앞 공고 그림까지 뺀다
-  const opt = { today: data.today, data, ...t, samples }, r = await buildFront({ ...opt, media, local: true });
+  const slugs = await hubSlugs(), hubs = Object.fromEntries(HUBS_LIVE.map((k) => [k, urlOf(slugs[k])])), opt = { today: data.today, data, ...t, kind: await kindFacts(data.today), urls: { ...LINKS, hubs }, samples }, r = await buildFront({ ...opt, media, local: true });
   const real = await buildFront({ ...opt, media: Object.fromEntries(Object.entries(await planMedia(cat)).filter(([no]) => media[no])) }); // 사이트 주소가 붙었을 때의 본문 크기
   await mkdir(OUT, { recursive: true });
   const f = join(OUT, `${name || 'index'}.html`);
@@ -699,6 +721,13 @@ async function selfCheck() {
   const note = await run(T, { open: many }, { notes: [...bad, N({ title: '진짜 글' })] }); assert.equal(note.facts.notes, 1); has(note, '요즘 청약 소식', '진짜 글'); not(note, '지난 글');
   // 지역 페이지: 공개된 것만 단지 이름이 그리로 간다
   const hub = await run(T, { open: many }, { urls: { hubs: { siheung: urlOf('시흥-청약') } } }); has(hub, '시흥 청약 페이지', '지역 페이지, 청약홈'); assert.ok(!day.html.includes('시흥 청약 페이지'));
+  // 신혼희망타운 칸: 그 페이지가 공개됐고 자료를 읽었을 때만. 숫자는 그 페이지에 적힌 것과 같다. 공고가 없는 날에도 나온다
+  const facts = await kindFacts(kst()), said = text1(facts.page), KU = { [KIND]: urlOf('신혼희망타운-청약') };
+  assert.ok(said.includes(`${KIND_FROM}년 이후 공고가 나온 ${facts.n}곳`) && said.includes(rateText(facts.hi.rate)) && said.includes(rateText(facts.lo.rate)), '신혼희망타운 페이지와 다른 숫자');
+  const kd = await run(T, { open: many }, { kind: facts, urls: { hubs: KU } }), all1 = await run(T, {}, { kind: facts, urls: { hubs: KU } });
+  for (const r of [kd, all1]) { has(r, '신혼희망타운 경쟁률은 청약홈에 나오지 않습니다', `${facts.n}곳의 경쟁률을`, facts.hi.name, facts.lo.name); assert.equal(r.html.split(`href="${KU[KIND]}"`).length, 2); }
+  assert.ok(!day.html.includes('hp-kind') && !(await run(T, { open: many }, { kind: facts })).html.includes('hp-kind') && !(await run(T, { open: many }, { urls: { hubs: KU } })).html.includes('hp-kind'));
+  has(await run(T, { open: many }, { kind: { ...facts, lo: { ...facts.lo, rate: 1.2 } }, urls: { hubs: KU } }), '경쟁률을 모두 모았습니다.');
   // 어긋나면 던진다: 임시글 링크, 공개되지 않은 주소, 금지한 말, 밖에서 받는 그림, 그림 칸 수
   const post = (link, status) => { const q = madeUp(T, { open: many }); q.data.deeps = { [q.data.all.at(-1).no]: { link, status } }; return { today: T, ...q }; };
   assert.ok(!(await buildFront(post(`${SITE}/x/`, 'draft'))).html.includes(`${SITE}/x/`)); assert.ok((await buildFront(post(`${SITE}/x/`, 'publish'))).html.includes(`${SITE}/x/`));
