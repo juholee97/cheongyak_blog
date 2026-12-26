@@ -97,7 +97,7 @@ export async function mediaFor(needs, { upload = false } = {}) {
 }
 // 화면을 그리는 쪽이 쓰는 꼴. 공고번호 순서로 늘어놓아 무엇을 고를지가 늘 같다
 function pictures(all, media) {
-  const src = new Map(Object.keys(media).filter((no) => media[no].sizes?.length && !SKIP.has(no)).sort().map((no) => { const m = media[no], sizes = [...m.sizes].sort((a, b) => b[0] - a[0]); return [no, { no, sizes, W: sizes[0][0], H: sizes[0][1], label: m.label, credit: `${m.label} · ${m.site}` }]; }));
+  const src = new Map(Object.keys(media).filter((no) => media[no].sizes?.length && !SKIP.has(no)).sort().map((no) => { const m = media[no], sizes = [...m.sizes].sort((a, b) => b[0] - a[0]); return [no, { no, sizes, W: sizes[0][0], H: sizes[0][1], label: m.label, site: m.site, credit: `${m.label} · ${m.site}` }]; }));
   // 무순위로 다시 나온 공고는 같은 단지의 앞 공고 그림을 쓴다(이름과 시·도가 같을 때만)
   const byNo = new Map(all.map((x) => [x.no, x])), key = (x) => `${x.region}|${baseName(x.name)}`, same = new Map(), needs = new Map();
   for (const no of src.keys()) if (byNo.has(no)) same.set(key(byNo.get(no)), no);
@@ -273,6 +273,24 @@ const kindBand = (k, p, url) => { const num = (r) => rateText(r).replace('대 1'
 <figure>${img(p, `${k.names[p.no]} 신혼희망타운 ${p.label}`, '(min-width:1000px) 47vw, 100vw', 'tile')}<figcaption>${esc(`${k.names[p.no]} ${p.credit}`)}</figcaption></figure>` : ''}</section>
 `; };
 
+/* ---------- 청년안심주택 칸(2026-12-26) ---------- */
+// 청년안심주택 페이지(zip/hubs/youth.json)와 같은 자료(zip/youth.mjs)에서 보증금 1억원 기준 월세가 가장 낮은 곳과 가장 높은 곳을 가져온다. 못 읽으면 한 줄을 남기고 그 칸만 뺀다
+const YOUTH = 'youth';
+export async function youthFacts(today) {
+  try {
+    const { rows } = await (await import('./youth.mjs')).youthData(today), one = (x) => ({ code: x.code, gu: x.gu, name: x.short, at1: x.at1, year: +x.first.slice(0, 4) });
+    assert.ok(rows.length >= 50, `월세를 읽은 단지 ${rows.length}곳`);
+    const lo = one(rows[0]), hi = one(rows.at(-1)); assert.ok(lo.gu && hi.gu && lo.year && hi.year && hi.at1 - lo.at1 >= 10, `월세 ${lo.at1}~${hi.at1}만원`);
+    return { n: rows.length, lo, hi, names: Object.fromEntries(rows.map((x) => [x.code, x.short])), nos: [hi.code, lo.code, ...[...rows].sort((a, b) => (a.first < b.first ? 1 : -1)).map((x) => x.code)] };
+  } catch (e) { console.log(`첫 화면의 청년안심주택 칸을 빼고 만듦: ${String(e.message).split('\n')[0]}`); return null; }
+}
+const youthBand = (y, p, url) => { const gap = `${n(y.hi.at1 - y.lo.at1)}만원까지`, cell = (t, x) => `<div><dt>${t}</dt><dd class="v">${n(x.at1)}<small>만원</small></dd><dd>${keep(x.name)}</dd><dd>${x.year}년 첫 모집</dd></div>`;
+  return `<section class="hp-youth${p ? '' : ' np'}" aria-labelledby="hp-youth"><div class="hp-youth-t"><h2 id="hp-youth">${y.lo.gu === y.hi.gu ? `같은 ${esc(y.lo.gu)}인데 청년안심주택 월세가 ${nw(gap)}` : `청년안심주택 월세는 단지에 따라 ${nw(gap)}`} ${nw('차이 납니다')}</h2><p>보증금을 1억원으로 맞췄을 때의 원룸 월세입니다. 공고에는 단지마다 다른 보증금으로 적혀 있어, 서울 ${n(y.n)}곳을 모두 같은 기준으로 다시 계산했습니다.</p>
+<dl>${cell('가장 낮은 곳', y.lo)}${cell('가장 높은 곳', y.hi)}</dl>
+<a class="hp-go" href="${esc(url)}">청년안심주택 ${n(y.n)}곳 월세 비교</a></div>${p ? `
+<figure>${img(p, `${y.names[p.no]} ${p.label}`, '(min-width:1000px) 95vw, 115vw', 'hero')}<figcaption>${esc(`${y.names[p.no]} ${p.label}`)} · ${nw(esc(p.site))}</figcaption></figure>` : ''}</section>
+`; };
+
 /* ---------- 첫 화면 ---------- */
 const top = (when) => `<header class="hp-top"><a class="hp-logo" href="${SITE}/" aria-label="우리의 집"><ruby>우리<rt aria-hidden="true">aulee</rt></ruby>의 <ruby>집<rt aria-hidden="true">zip</rt></ruby></a><nav aria-label="주 메뉴"><a href="#open">청약 일정</a><a href="#rate">${when} 경쟁률</a><a href="#area">지역별 분양가</a><a href="${SITE}/method/">비교 기준</a></nav></header>`;
 async function render(cx, pics) {
@@ -401,6 +419,7 @@ ${more}</section>` : `<section class="hp-res"><div class="hp-res-h"><h2>최근 �
   // 신혼희망타운 칸의 그림을 먼저 골라, 바로 위 지역 띠에 같은 그림이 나오지 않게 한다
   const kind = cx.kind && hubs.has(KIND) ? cx.kind : null, kindPic = kind && kind.nos.filter((no) => !used.has(no)).map((no) => pics.load(no)).find(Boolean) || null;
   if (kindPic) used.add(kindPic.no);
+  const youth = cx.youth && hubs.has(YOUTH) ? cx.youth : null, youthPic = youth && youth.nos.map((no) => pics.load(no)).find(Boolean) || null;
 
   /* 지역: 그림 띠를 고르면 넓어진다 */
   const regionPic = async (g) => { const c = []; for (const no of pics.nos) { const x = pics.byNo.get(no); if (x && inRegion(g, x)) c.push([x.date, no]); } for (const [, no] of c.sort((a, b) => (a[0] !== b[0] ? (a[0] < b[0] ? 1 : -1) : a[1] < b[1] ? 1 : -1))) if (!used.has(no)) { used.add(no); return pics.load(no); } return c[0] ? pics.load(c[0][1]) : null; };
@@ -426,7 +445,7 @@ ${results}
 ${area}
 </fieldset>
 <details class="hp-note"><summary>지역별 분양가 기준</summary><p>지역마다 가장 최근에 나온 분양 공고에서 84㎡ 최고 분양가를 가져왔습니다. 같은 날 공고가 여러 건 나온 지역은 공고별 최고 분양가 가운데 가장 낮은 금액과 가장 높은 금액을 함께 적었습니다. 미달은 1순위 신청이 일반공급 세대수보다 적었다는 뜻입니다. 신혼희망타운, 지분적립형, 토지임대부, 조합원 취소분은 조건이 달라 넣지 않았습니다.</p></details></section>
-${kind ? kindBand(kind, kindPic, urls.hub(KIND)) : ''}<section class="hp-about" aria-labelledby="hp-about"><h2 id="hp-about">청약홈 자료로 만드는 청약 블로그입니다</h2><div><p>‘우리의 집’은 청약홈에 공개된 분양 공고와 경쟁률을 모아 알기 쉽게 풀어 쓰는 블로그입니다. ${dot(start).replace('.', '년 ')}월 공고부터 모았고, 지금 보시는 화면은 ${md(cx.at)}에 받은 자료를 기준으로 합니다.${cx.notes.length ? ' 제도가 바뀌거나 큰 이슈가 있을 때는 정부 발표를 확인해 따로 정리합니다.' : ''}</p><p>청약이나 투자를 권하는 글이 아닙니다. 신청하기 전에는 입주자모집공고 원문을 꼭 확인하시기 바랍니다.</p>${open.length ? notes : ''}<nav class="hp-links" aria-label="사이트 안내"><a href="${SITE}/about/">소개</a><a href="${SITE}/method/">비교 기준</a><a href="${SITE}/privacy/">개인정보처리방침</a></nav></div></section>
+${kind ? kindBand(kind, kindPic, urls.hub(KIND)) : ''}${youth ? youthBand(youth, youthPic, urls.hub(YOUTH)) : ''}<section class="hp-about" aria-labelledby="hp-about"><h2 id="hp-about">청약홈 자료로 만드는 청약 블로그입니다</h2><div><p>‘우리의 집’은 청약홈에 공개된 분양 공고와 경쟁률을 모아 알기 쉽게 풀어 쓰는 블로그입니다. ${dot(start).replace('.', '년 ')}월 공고부터 모았고, 지금 보시는 화면은 ${md(cx.at)}에 받은 자료를 기준으로 합니다.${cx.notes.length ? ' 제도가 바뀌거나 큰 이슈가 있을 때는 정부 발표를 확인해 따로 정리합니다.' : ''}</p><p>청약이나 투자를 권하는 글이 아닙니다. 신청하기 전에는 입주자모집공고 원문을 꼭 확인하시기 바랍니다.</p>${open.length ? notes : ''}<nav class="hp-links" aria-label="사이트 안내"><a href="${SITE}/about/">소개</a><a href="${SITE}/method/">비교 기준</a><a href="${SITE}/privacy/">개인정보처리방침</a></nav></div></section>
 </div>`;
   return { html, open, feat, rec, ch, why };
 }
@@ -462,10 +481,10 @@ function verify(cx, { html, open, rec, ch }, css, { samples, local }) {
   return checkChart(ch, css);
 }
 // 첫 화면 본문. media = mediaFor()가 돌려준 그림만 쓴다(없으면 그림 없는 칸으로). data = 점검용으로 만든 자료(없으면 받아 둔 청약홈 자료)
-export async function buildFront({ today = kst(), urls = LINKS, media = {}, notes = [], ask = {}, kind = null, samples = false, local = false, data = null } = {}) {
+export async function buildFront({ today = kst(), urls = LINKS, media = {}, notes = [], ask = {}, kind = null, youth = null, samples = false, local = false, data = null } = {}) {
   await deps();
   const css = await readFile(join(ROOT, 'zip/front.css'), 'utf8'), base = data || { ...await context(today), retired: await loadRetired() }, u = { ...LINKS, ...urls };
-  const cx = { ...base, today, notes: pickNotes(notes, today, samples), topics: ask, kind, hubs: new Set(Object.keys(u.hubs)), urls: { ...u, hub: (k) => u.hubs[k] } }, pics = pictures(cx.all, media), r = await render(cx, pics), chart = verify(cx, r, css, { samples, local }), per = periodOf(cx.all, today);
+  const cx = { ...base, today, notes: pickNotes(notes, today, samples), topics: ask, kind, youth, hubs: new Set(Object.keys(u.hubs)), urls: { ...u, hub: (k) => u.hubs[k] } }, pics = pictures(cx.all, media), r = await render(cx, pics), chart = verify(cx, r, css, { samples, local }), per = periodOf(cx.all, today);
   const facts = { today, at: cx.at, h1: text1(r.html.match(/<h1[^>]*>(.*?)<\/h1>/)[1]).trim(), open: r.open.length, hero: r.feat.map((o) => o.x.no), rated: per.list.length, year: per.y, cells: chart.cells, under: chart.under, rec: r.rec.length, recUnder: r.rec.filter((x) => x.under).length, left: leftSum(r.rec), why: r.why.counts || null, regions: Object.fromEntries(REGIONS.map((g) => { const l = per.list.filter((x) => inRegion(g, x)); return [g.key, [underOf(l), l.length]]; })), heads: r.ch.heads, posts: [...r.html.matchAll(/<li><a href="(https:\/\/auleezip[^"]+)"/g)].length, images: (r.html.match(/<img /g) || []).length, notes: cx.notes.length, bytes: Buffer.byteLength(r.html), cssBytes: Buffer.byteLength(css) };
   assert.equal(facts.cells, facts.rated); assert.equal(facts.under, underOf(per.list));
   return { html: r.html, css, needs: [...pics.needs].map(([no, alt]) => ({ no, alt })), facts };
@@ -499,7 +518,7 @@ export const refreshOnce = (today = kst()) => (fresh ||= (async () => {
 // 그림을 고르고(올리고) 본문을 만든다. 만든 뒤 쓰는 그림이 고른 그림을 벗어나지 않는지 본다. site = published() 결과
 export async function produce(today, { upload, extra = {}, site }) {
   await deps();
-  const cat = await catalogue(), urls = { ...LINKS, ...(site || await published()) }, t = { ...await texts(), kind: urls.hubs[KIND] ? await kindFacts(today) : null }, plan = await buildFront({ today, urls, media: await planMedia(cat), ...t, ...extra });
+  const cat = await catalogue(), urls = { ...LINKS, ...(site || await published()) }, t = { ...await texts(), kind: urls.hubs[KIND] ? await kindFacts(today) : null, youth: urls.hubs[YOUTH] ? await youthFacts(today) : null }, plan = await buildFront({ today, urls, media: await planMedia(cat), ...t, ...extra });
   const m = await mediaFor(plan.needs, { upload }), out = await buildFront({ today, urls, media: m.media, ...t, ...extra });
   assert.ok(out.needs.every(({ no }) => m.media[no]));
   return { ...out, m };
@@ -508,7 +527,7 @@ export async function produce(today, { upload, extra = {}, site }) {
 export async function frontPage(today = kst()) {
   try {
     await onTemplate(FRONT_PAGE.slug, FRONT_TPL);
-    await refreshOnce(today);
+    await refreshOnce(today); if (HUBS_LIVE.includes(YOUTH)) await refreshYouth();
     const o = await produce(today, { upload: true });
     console.log(`새 첫 화면 ${Math.round(o.facts.bytes / 1024)}KB · 접수 ${o.facts.open}건 · 그림 ${o.needs.length}장(새로 올림 ${o.m.uploaded.length}, 못 쓴 것 ${o.m.missing.length}) · 자료 ${o.facts.at}`);
     return block(o.html);
@@ -535,8 +554,10 @@ export async function innerPage(which, today, site) {
   for (const [, u] of o.html.matchAll(/href="([^"]*)"/g)) assert.ok(!u.startsWith(SITE) || u === `${SITE}/` || site.published.has(norm(u)), `공개된 글이 아닌 링크 ${u}`);
   return { ...o, html: block(o.html) };
 }
-// 청년안심주택 자료를 받는다(zip/youth.mjs --daily). 못 받으면 받아 둔 자료로 만들고, 이틀 넘게 묵은 자료면 글 검사가 막는다
+// 청년안심주택 자료를 받는다(zip/youth.mjs --daily). 한 번 실행할 때 한 번만 — 첫 화면의 칸과 청년안심주택 페이지가 같이 쓴다. 못 받으면 받아 둔 자료로 만들고, 이틀 넘게 묵은 자료면 글 검사가 막는다
+let youthDone;
 async function refreshYouth() {
+  if (youthDone) return; youthDone = true;
   const { spawnSync } = await import('node:child_process'), r = spawnSync(process.execPath, [join(ROOT, 'zip/youth.mjs'), '--daily'], { cwd: ROOT, encoding: 'utf8', timeout: 300e3, windowsHide: true });
   if (r.status !== 0) console.log(`청년안심주택 자료를 새로 받지 못함: ${`${r.stderr || ''}\n${r.error?.message || ''}`.split('\n').find((l) => /Error|못|ETIMEDOUT/.test(l)) || '까닭 모름'}`);
 }
@@ -545,7 +566,7 @@ export async function updateInner(which, today = kst()) {
   try {
     await deps();
     const page = await onTemplate(which === 'results' ? 'results' : (await hubSlugs())[which], INNER_TPL);
-    await refreshOnce(today); if (which === 'youth') await refreshYouth();
+    await refreshOnce(today); if (which === YOUTH) await refreshYouth();
     const o = await innerPage(which, today, await published()), body = { title: o.title, content: o.html, excerpt: o.description }, same = (p) => Object.keys(body).every((k) => p[k].raw === body[k]);
     if (which === 'results') { const ids = [...page.content.raw.matchAll(/ id="(r-[^"]+)"/g)].map((m) => m[1]).filter((id) => !o.html.includes(` id="${id}"`)); assert.ok(!ids.length, `없어지는 자리 ${ids.join(', ')}`); }
     if (!same(page)) await wp(`pages/${page.id}`, { method: 'POST', body });
@@ -582,7 +603,7 @@ async function preview({ name, today, samples, shell }) {
   let media = await localMedia(cat), data = { ...await context(today), retired: await loadRetired() };
   if (name) data = CASES[name](data);
   if (name === 'bare') for (const o of openList(data.all, data.today, data.verified)) for (let p; (p = await pictures(data.all, media).of(o.x));) { media = { ...media }; delete media[p.no]; } // 같은 단지의 앞 공고 그림까지 뺀다
-  const slugs = await hubSlugs(), hubs = Object.fromEntries(HUBS_LIVE.map((k) => [k, urlOf(slugs[k])])), opt = { today: data.today, data, ...t, kind: await kindFacts(data.today), urls: { ...LINKS, hubs }, samples }, r = await buildFront({ ...opt, media, local: true });
+  const slugs = await hubSlugs(), hubs = Object.fromEntries(HUBS_LIVE.map((k) => [k, urlOf(slugs[k])])), opt = { today: data.today, data, ...t, kind: await kindFacts(data.today), youth: await youthFacts(data.today), urls: { ...LINKS, hubs }, samples }, r = await buildFront({ ...opt, media, local: true });
   const real = await buildFront({ ...opt, media: Object.fromEntries(Object.entries(await planMedia(cat)).filter(([no]) => media[no])) }); // 사이트 주소가 붙었을 때의 본문 크기
   await mkdir(OUT, { recursive: true });
   const f = join(OUT, `${name || 'index'}.html`);
@@ -733,6 +754,14 @@ async function selfCheck() {
   for (const r of [kd, all1]) { has(r, '신혼희망타운 경쟁률은 청약홈에 나오지 않습니다', `${facts.n}곳의 경쟁률을`, facts.hi.name, facts.lo.name); assert.equal(r.html.split(`href="${KU[KIND]}"`).length, 2); }
   assert.ok(!day.html.includes('hp-kind') && !(await run(T, { open: many }, { kind: facts })).html.includes('hp-kind') && !(await run(T, { open: many }, { urls: { hubs: KU } })).html.includes('hp-kind'));
   has(await run(T, { open: many }, { kind: { ...facts, lo: { ...facts.lo, rate: 1.2 } }, urls: { hubs: KU } }), '경쟁률을 모두 모았습니다.');
+  // 청년안심주택 칸: 숫자와 이름은 그 페이지에 적힌 것과 같다. 구가 다르면 제목이 바뀌고, 그림이 없으면 글만, 그 페이지가 없거나 자료를 못 읽으면 칸이 없다
+  const yf = await youthFacts(kst()), ypage = text1((await (await import('./hub.mjs')).open(YOUTH, kst())).html), YU = { [YOUTH]: urlOf('청년안심주택-월세-추가모집') };
+  for (const s of [`${yf.n}곳`, `${yf.lo.at1}만원에서 ${yf.hi.at1}만원까지`, yf.lo.name, yf.hi.name]) assert.ok(ypage.includes(s), `청년안심주택 페이지와 다름: ${s}`);
+  const one1 = (x, gu) => ({ ...x, gu }), yd = await run(T, { open: many }, { youth: { ...yf, lo: one1(yf.lo, '용산구'), hi: one1(yf.hi, '용산구') }, urls: { hubs: YU } }), yo = await run(T, {}, { youth: { ...yf, lo: one1(yf.lo, '노원구'), hi: one1(yf.hi, '용산구') }, urls: { hubs: YU } });
+  has(yd, '같은 용산구인데 청년안심주택 월세가', `${yf.hi.at1 - yf.lo.at1}만원까지`, `서울 ${yf.n}곳을`, yf.lo.name, yf.hi.name); has(yo, '청년안심주택 월세는 단지에 따라', `${yf.hi.at1 - yf.lo.at1}만원까지`); not(yo, '같은 용산구');
+  for (const r of [yd, yo]) { assert.equal(r.html.split(`href="${YU[YOUTH]}"`).length, 2); assert.ok(r.html.includes('class="hp-youth np"')); }
+  { const q = madeUp(T, { open: many }), no = yf.lo.code; q.media[no] = { sizes: [768, 1024].map((w) => [w, w / 1.6, `${SITE}/wp-content/uploads/2026/12/front-${no}-${w}.jpg`]), label: '투시도', site: '서울시 청년안심주택 누리집' }; const r = await buildFront({ today: T, ...q, youth: yf, urls: { hubs: YU } }); assert.ok(!r.html.includes('hp-youth np') && r.needs.some((x) => x.no === no)); has(r, `${yf.lo.name} 투시도`, '서울시 청년안심주택 누리집'); }
+  assert.ok(!day.html.includes('hp-youth') && !(await run(T, { open: many }, { youth: yf })).html.includes('hp-youth') && !(await run(T, { open: many }, { urls: { hubs: YU } })).html.includes('hp-youth'));
   // 어긋나면 던진다: 임시글 링크, 공개되지 않은 주소, 금지한 말, 밖에서 받는 그림, 그림 칸 수
   const post = (link, status) => { const q = madeUp(T, { open: many }); q.data.deeps = { [q.data.all.at(-1).no]: { link, status } }; return { today: T, ...q }; };
   assert.ok(!(await buildFront(post(`${SITE}/x/`, 'draft'))).html.includes(`${SITE}/x/`)); assert.ok((await buildFront(post(`${SITE}/x/`, 'publish'))).html.includes(`${SITE}/x/`));

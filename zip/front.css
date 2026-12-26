@@ -303,6 +303,23 @@ body:has(.hp){background:#17212b}
 .hp .hp-kind figure img{position:absolute;inset:0;width:100%;height:100%;object-position:50% 55%}
 .hp .hp-kind figcaption{position:absolute;inset:auto 0 0;padding:44px var(--pad) 14px;font-size:13px;background:linear-gradient(transparent,rgba(15,22,30,.88))}
 
+/* 청년안심주택: 보증금 1억원 기준 월세가 가장 낮은 곳과 높은 곳(2026-12-26 승인, 시안 preview/links_youth_20261226). 휴대폰은 글 다음에 그림, PC는 그림 위에 글 */
+.hp .hp-youth{position:relative;display:grid;background:var(--ink)}
+.hp .hp-youth-t{padding:50px var(--pad) 30px}
+.hp .hp-youth.np .hp-youth-t{padding-bottom:50px}
+.hp .hp-youth h2{max-width:12.5em;font-size:clamp(29px,4vw,56px);line-height:1.3}
+.hp .hp-youth h2+p{margin-top:16px;max-width:34em;font-size:17px;line-height:1.7}
+.hp .hp-youth dl{display:grid;grid-template-columns:1fr 1fr;gap:0 18px;margin:30px 0 32px}
+.hp .hp-youth dt{font-size:16px;font-weight:600;line-height:1.4}
+.hp .hp-youth dd{font-size:15px;line-height:1.5;text-wrap:balance}
+.hp .hp-youth .v{font-family:var(--serif);font-weight:700;font-size:76px;line-height:1.1;letter-spacing:-.04em;white-space:nowrap}
+.hp .hp-youth div:first-child>.v{color:var(--yel)}
+.hp .hp-youth .v small{margin-left:5px;font-family:var(--sans);font-size:17px;font-weight:600;letter-spacing:0;color:#fff}
+.hp .hp-youth figure{position:relative;min-height:290px}
+.hp .hp-youth figure img{position:absolute;inset:0;width:100%;height:100%;object-position:60% 40%}
+.hp .hp-youth figure::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,var(--ink) 0,rgba(23,33,43,0) 26%,rgba(15,22,30,0) 58%,rgba(15,22,30,.9) 100%)}
+.hp .hp-youth figcaption{position:absolute;z-index:1;inset:auto var(--pad) 14px;font-size:13px;line-height:1.5}
+
 /* 최근 결과 */
 .hp .hp-res{background:var(--navy);padding:64px var(--pad) 68px}
 .hp .hp-res-h{max-width:21em}
@@ -518,6 +535,21 @@ body:has(.hp){background:#17212b}
 .hp .hp-kind dt{font-size:18px}
 .hp .hp-kind dd:not(.v){font-size:16px}
 .hp .hp-kind figcaption{padding-inline:20px}
+.hp .hp-youth{border-top:3px solid var(--mist)}
+.hp .hp-youth:not(.np){min-height:720px;align-items:end}
+.hp .hp-youth>*{grid-area:1/1}
+.hp .hp-youth-t{position:relative;z-index:1;padding-block:92px 76px}
+.hp .hp-youth.np .hp-youth-t{padding-bottom:76px}
+.hp .hp-youth h2+p{margin-top:20px;max-width:31em;font-size:19px}
+.hp .hp-youth dl{max-width:660px;margin:52px 0 44px}
+.hp .hp-youth dt{font-size:18px}
+.hp .hp-youth dd:not(.v){font-size:16px}
+.hp .hp-youth .v{font-size:132px;line-height:1.05}
+.hp .hp-youth .v small{font-size:22px}
+.hp .hp-youth figure{align-self:stretch;margin-left:26%}
+.hp .hp-youth figure img{object-position:50% 40%}
+.hp .hp-youth figure::after{background:linear-gradient(90deg,var(--ink) 0,rgba(23,33,43,.84) calc(650px - 26vw),rgba(23,33,43,.08) calc(960px - 26vw)),linear-gradient(180deg,rgba(23,33,43,.72) 0,rgba(23,33,43,.6) 50px,rgba(23,33,43,0) 170px)}
+.hp .hp-youth figcaption{inset:16px var(--pad) auto;text-align:right}
 }
 @media (min-width:1260px){
 .hp .hp-acc{flex-direction:row;gap:3px;height:560px}
