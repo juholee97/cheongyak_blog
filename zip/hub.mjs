@@ -8,6 +8,7 @@
 // 글 자료(JSON):
 //   youth          true면 청년안심주택 페이지: 청약홈 공고 대신 zip/youth.mjs의 자료 Y를 식에서 쓰고(이름과 뜻은 그 파일의 build 위) 블록 yopen·yweek·ybands·ytable·yagain을 쓴다(zip/youth_blocks.mjs). match·pick·groups·live·short는 없어도 된다.
 //                  pics: [{ code: 단지 번호, file, alt, credit }]와 wallAt(그림 벽을 앞에 둘 블록). basis가 맨 아래 자료 문장이 된다. 예: nums [["98곳", "Y.rows.length"]]
+//   lotto          true면 무순위 청약 페이지: 식에서 zip/lotto.mjs의 자료 Z를 쓰고(이름과 뜻은 그 파일 머리) 블록 zband·zback·zrounds·zrepeat·zgap·zregion·zflow를 쓴다(zip/lotto_blocks.mjs). pick으로 공고를 고르고, alias는 뒤 무순위 → 처음 공고(null이면 잇지 않음), gap은 실거래와 견줄 주택형. wallAt·basis는 위와 같다
 //   slug           워드프레스 주소(한글 — 영문만 있는 페이지 주소는 티스토리 달력이 버린다). title·description은 검색 제목·설명
 //   match·not      이 지역 공고인지 보는 정규식(주소). 이름만 같은 다른 지역(금천구 시흥동)을 not으로 뺀다
 //   pick           지역이 아니라 유형으로 모으는 페이지(신혼희망타운): match·not 대신 공고를 고르는 식. 공고는 x. 예: "x.special === '신혼희망타운'". 임대는 늘 뺀다. 식 PAIRS·ORPHANS와 블록 more는 이 모드에서만 쓴다
@@ -18,6 +19,7 @@
 //                  again: [{ date: 공고일, sup, req, at, no?: 청약홈에도 있을 때 그 공고번호, kind?: "선착순"처럼 신청 건수가 없는 모집 }] } } — 모르는 sup·req는 null이거나 뺀다(옛 단지는 again만). 날짜순으로 적는다. 결과가 없는 공고는 표에 「자료 없음」, 청약홈에만 있는 추가모집의 경쟁률은 「-」로 나온다
 //   figures        머리 숫자를 직접 적을 때 [{ k: 이름, v: 큰 글자, t: 설명, nums·claims·cite·ref? }] — 최근 분양가·최근 1순위 결과(pick이면 최근 본청약 결과) 대신 나온다. {{이름}}을 쓸 수 있다. 접수 중·예정 공고 칸은 하던 대로 앞에 붙고 모두 세 칸까지
 //   wallTitle      「○○에서 최근에 나온 단지」 대신 쓸 제목
+//   wallPick       그림 벽에 놓을 공고를 고르는 식(공고 = x). 예: "x.first && receipt(x).end < TODAY"(결과가 나온 것만)
 //   alias          이름이 바뀐 재공고 { 뒤 공고: 처음 공고 }. pick 페이지에서는 추가모집과 최초 공고를 잇는 데도 쓰고, 자동으로 이은 것보다 먼저다(null이면 잇지 않는다)
 //   receipt        자료의 접수일이 사전청약 당첨자 몫이거나 LH 공고처럼 공고문과 다를 때 확인한 { start, end, rows: [[이름, 날짜, 끝나는 날짜?]], where: 접수하는 곳, cite: [글 키, 그대로 옮긴 글] 또는 ref: [자료 이름, 원문에서 확인한 내용] }
 //   groups         공고 묶음 — 표와 식(G.이름)에서 쓴다. [번호, …] 또는 공고 배열을 내는 식(새 공고가 저절로 든다). 예: "RATED.filter(x => x.date >= '2026' && x.under)"
@@ -63,6 +65,8 @@ import { load, records, receiptOf, stateOf, is84, baseName } from './apply_data.
 import { cut, kindOf, price, priceOf, receiptInfo, innerShell } from './home.mjs'; // home.mjs도 이 파일을 읽는다(돌고 도는 import) — 함수 안에서만 쓰고 맨 바깥에서 부르지 않는다
 import { youthData } from './youth.mjs';
 import { YBLOCKS, youthPictures, shrinkPictures, headPic, youthWall, youthIssues } from './youth_blocks.mjs';
+import { lottoData } from './lotto.mjs';
+import { ZBLOCKS, PLACES, lottoIssues } from './lotto_blocks.mjs';
 import { ROOT } from '../tistory/common.mjs';
 
 const OUT = join(ROOT, 'preview/rebuild_20261224');
@@ -213,7 +217,7 @@ export function contextOf(d, all, trade, today) {
   for (const [k, e] of Object.entries(d.groups)) if (typeof e === 'string') { try { const v = evalIn(cx, e); if (!Array.isArray(v)) throw new Error('공고 배열이 아님'); G[k] = v.map((x) => r(typeof x === 'string' ? x : x?.no)); } catch (err) { throw new Error(`묶음 「${k}」의 식: ${err.message}`); } }
   return cx;
 }
-const envOf = (cx) => ({ r: cx.r, G: cx.G, OPEN: cx.OPEN, RATED: cx.RATED, RATEDALL: cx.RATEDALL, LIST: cx.list, LOT: cx.LOT, LOTALL: cx.LOTALL, p: cx.p, T: cx.T, resale: cx.resale, DEAL: cx.DEAL, DONG: cx.DONG, GUOF: cx.GUOF, GU: cx.GU, APT: cx.APT, AGAIN: cx.AGAIN, PAIRS: cx.PAIRS, LHOF: (no) => { const p = cx.PAIRS?.find((q) => q.x.no === no); if (!p) throw new Error(`최초 공고가 아닌 번호 ${no}`); return p; }, ORPHANS: cx.ORPHANS, receipt: cx.receipt, sum, won, md, ym, day, n, rate: rateText, pct, max: Math.max, min: Math.min, TODAY: cx.today, RS: cx.d.resale || cx.d.dong || cx.d.gu, RS_AT: cx.trade.at, Y: cx.Y });
+const envOf = (cx) => ({ r: cx.r, G: cx.G, OPEN: cx.OPEN, RATED: cx.RATED, RATEDALL: cx.RATEDALL, LIST: cx.list, LOT: cx.LOT, LOTALL: cx.LOTALL, p: cx.p, T: cx.T, resale: cx.resale, DEAL: cx.DEAL, DONG: cx.DONG, GUOF: cx.GUOF, GU: cx.GU, APT: cx.APT, AGAIN: cx.AGAIN, PAIRS: cx.PAIRS, LHOF: (no) => { const p = cx.PAIRS?.find((q) => q.x.no === no); if (!p) throw new Error(`최초 공고가 아닌 번호 ${no}`); return p; }, ORPHANS: cx.ORPHANS, receipt: cx.receipt, sum, won, md, ym, day, n, rate: rateText, pct, max: Math.max, min: Math.min, TODAY: cx.today, RS: cx.d.resale || cx.d.dong || cx.d.gu, RS_AT: cx.trade.at, Y: cx.Y, Z: cx.Z });
 // 식은 이 저장소의 zip/hubs/*.json에 우리가 쓴 것만 넣는다(밖에서 온 글자를 계산하지 않는다). more: 그 식에만 주는 이름(그림 by.test의 x)
 const evalIn = (cx, expr, more) => { const e = { ...envOf(cx), ...more }; return new Function(...Object.keys(e), `return (${expr})`)(...Object.values(e)); };
 // 글 속 {{이름}}에 넣을 값(자료의 vals): 글자는 그대로, 수는 쉼표를 넣어. 쓸 수 없는 값은 { bad: 까닭 }
@@ -292,7 +296,7 @@ export function nowOf(cx) {
 // own: 자료에 직접 적은 머리 숫자(figures)
 function figures(cx, own) {
   const s = nowOf(cx), out = [], short = (x) => nw(esc(cx.d.short[x.no] || plainName(x)));
-  if (s.next) { const r = cx.receipt(s.next), on = r.start <= cx.today, more = cx.OPEN.length - 1; out.push([on ? '접수 마감' : '청약 시작', nw(md(on ? r.end : r.start)), `${short(s.next)} ${nw(`${n(s.next.fresh)}세대`)}${more ? ` ${nw(`외 ${more}곳`)}` : ''}`]); }
+  if (s.next) { const r = cx.receipt(s.next), on = r.start <= cx.today, more = (cx.Z ? cx.OPEN.filter((x) => cx.receipt(x).start === r.start) : cx.OPEN).length - 1; out.push([on ? '접수 마감' : '청약 시작', nw(md(on ? r.end : r.start)), `${short(s.next)} ${nw(`${n(s.next.fresh)}세대`)}${more ? ` ${nw(`외 ${more}곳`)}` : ''}`]); }
   if (own) return [...out, ...own.map((f) => [f.k, f.v, f.t || ''].map((t) => nowrap(esc(t))))].slice(0, 3);
   if (s.latest.length) out.push([`최근 공고의 ${m2Of(cx)}㎡ 최고 분양가`, s.lo === s.hi ? nw(bare(s.hi)) : `${nw(`${bare(s.lo)}~`)}${nw(bare(s.hi))}`, s.latest.length > 1 ? `${nw(when(s.latest[0].date, cx.today))}에 나온 공고 ${s.latest.length}건 기준` : `${short(s.latest[0])}, ${nw(`${when(s.latest[0].date, cx.today)} 공고 기준`)}`]);
   if (s.rated.length) { const k = s.rated.length, d = s.rated.at(-1).date; const since = (v) => s.done.filter((x) => x.date >= v).length === k, y = d.slice(0, 4) === cx.today.slice(0, 4) ? '' : `${+d.slice(0, 4)}년 `; // 다섯 건만 보므로 같은 달에 여섯째가 있으면 「11월 이후」가 틀린 말이 된다
@@ -393,7 +397,7 @@ function chart(cx, b) {
 // 이 지역에서 그림이 있는 공고 넷까지(머리 그림에 쓴 것과 같은 단지는 빼고, 새 공고부터. 같은 단지인지는 재공고 표시와 「같은 날 같은 주소에서 나온 분양 공고」(84㎡와 지분적립형을 나누어 낸 광교 자연앤 센트레빌)로만 본다 — 이름으로 보면 한 브랜드의 여러 블록이 빠진다. 분양 공고로 넷이 차면 무순위는 뺀다). 하나뿐이면 넣지 않는다
 function wall(cx, region, used) {
   const same = (a, b) => a.no === b.no || a.repeatOf === b.no || b.repeatOf === a.no || (!!a.repeatOf && a.repeatOf === b.repeatOf) || (a.src === 'apt' && b.src === 'apt' && a.date === b.date && a.address === b.address), once = (l) => l.reduce((o, x) => (o.some((y) => same(x, y)) ? o : [...o, x]), cx.list.filter((x) => x.no === used)).filter((x) => x.no !== used);
-  const all = cx.list.filter((x) => pictureOf(cx.pics, x.no, cx.picAt)), sale = once(all.filter((x) => x.src === 'apt')), l = (sale.length < 4 ? once(all) : sale).slice(0, 4);
+  const all = cx.list.filter((x) => pictureOf(cx.pics, x.no, cx.picAt) && (!cx.d.wallPick || evalIn(cx, cx.d.wallPick, { x }))), sale = once(all.filter((x) => x.src === 'apt')), l = (sale.length < 4 ? once(all) : sale).slice(0, 4);
   if (l.length < 2) return '';
   const tile = (x) => {
     const p = pictureOf(cx.pics, x.no, cx.picAt), c = priceOf(x), u = cx.d.live[x.no], nm = nowrap(esc(plainName(x)));
@@ -414,19 +418,19 @@ export function render(cx) {
     const kind = s.body.find((x) => x.block)?.block || (s.body.some((x) => x.ul) ? 'list' : 'text'), out = [];
     // 이어지는 문단은 한 덩어리로, 블록과 그 주석은 다른 덩어리로 묶어 넓은 화면에서 나란히 놓는다
     for (const x of s.body) {
-      const text = typeof x === 'string' || x.ul, h = typeof x === 'string' ? para(x) : x.ul ? `<ul>${x.ul.map((t) => { const m = t.match(/^([^:.]{2,30}): (.+)$/s); return `<li>${m ? `<b>${inline(m[1], d)}</b> ${inline(m[2], d)}` : inline(t, d)}</li>`; }).join('')}</ul>` : x.src ? `<p class="src">${inline(x.src, d)}</p>` : (cx.Y && YBLOCKS[x.block] || BLOCKS[x.block])(cx, x), last = out.at(-1);
+      const text = typeof x === 'string' || x.ul, h = typeof x === 'string' ? para(x) : x.ul ? `<ul>${x.ul.map((t) => { const m = t.match(/^([^:.]{2,30}): (.+)$/s); return `<li>${m ? `<b>${inline(m[1], d)}</b> ${inline(m[2], d)}` : inline(t, d)}</li>`; }).join('')}</ul>` : x.src ? `<p class="src">${inline(x.src, d)}</p>` : (cx.Z && ZBLOCKS[x.block] ? ZBLOCKS[x.block](cx, x, BLOCKS[x.block]) : (cx.Y && YBLOCKS[x.block] || BLOCKS[x.block])(cx, x)), last = out.at(-1);
       if (last?.text === !!text) last.h += h; else out.push({ text: !!text, h });
     }
     const at = out.findIndex((o) => !o.text), more = s.body.find((x) => x.block === 'more' && x.years), blocks = kind === 'result' ? yearBlocks(cx) : more ? yearBlocks(cx, more) : '';
     return `<section class="${LOOK[kind] ? `s-${LOOK[kind]} ` : ''}s-${kind}"><h2>${inline(s.h, d)}</h2>${out.map((o, i) => `${i === at ? blocks : ''}<div class="${o.text ? (i < at ? 'tx pre' : 'tx') : 'mn'}">${o.h}</div>`).join('\n')}</section>`;
   };
-  const secs = d.sections.map((s) => ({ k: s.body.find((x) => x.block)?.block, h: section(s) })), at = secs.findIndex((s) => (cx.Y ? [d.wallAt || 'ytable'] : ['price', 'result', 'score', 'more', 'resale']).includes(s.k)), pictures = cx.Y ? youthWall(cx) : wall(cx, esc(d.place || region), lead?.no);
+  const secs = d.sections.map((s) => ({ k: s.body.find((x) => x.block)?.block, h: section(s) })), at = secs.findIndex((s) => (cx.Y ? [d.wallAt || 'ytable'] : cx.Z ? [d.wallAt || 'zback'] : ['price', 'result', 'score', 'more', 'resale']).includes(s.k)), pictures = cx.Y ? youthWall(cx) : wall(cx, esc(d.place || region), lead?.no);
   secs.splice(at < 0 ? secs.length : at, 0, { h: pictures });
   return `<div class="az-inn az-rg az-hub">
 ${top}
 <div class="lead">${d.lead.p.map(para).join('')}</div>
 ${secs.map((s) => s.h).filter(Boolean).join('\n')}
-<section class="s-end"><h2>자료</h2><div><ul>${d.sources.map(([t, u]) => `<li><a href="${esc(u)}">${esc(t)}</a></li>`).join('')}</ul>
+<section class="s-end"><h2>자료</h2><div><ul>${d.sources.map(([t, u]) => `<li>${u ? `<a href="${esc(u)}">${esc(t)}</a>` : esc(t)}</li>`).join('')}</ul>
 <p>${ym(cx.at)} ${+cx.at.slice(8)}일에 받은 ${cx.Y ? `${esc(d.basis)}${eul(d.basis)}` : `청약홈 자료${d.basis ? `와 ${esc(d.basis)}` : ''}를`} 바탕으로 정리했습니다. 신청하기 전에는 입주자모집공고 원문을 꼭 확인하시기 바랍니다.</p></div></section>
 </div>`.replace(HUB, (m, s, k) => (cx.hubs?.[k] ? `<a href="${esc(cx.hubs[k])}">${s}</a>` : m)); // 지역 페이지 링크는 문장에도 표의 묶음 제목에도 있어 다 만든 뒤에 바꾼다. 없는 키는 그대로 남겨 lint가 알린다
 }
@@ -508,7 +512,7 @@ export function lint(cx, page, posts) {
   // 유형 페이지: 손으로 적은 번호가 맞는지와, 표에 빠진 최초 공고. 짝을 못 찾은 새 추가모집은 ORPHANS에 두고 막지 않는다(매일 갱신이 멈춘다)
   if (d.pick) {
     for (const no of d.notFirst || []) if (!cx.list.some((x) => x.no === no)) issues.push(`notFirst: 이 페이지 공고에 없는 번호 ${no}`);
-    for (const [no, to] of Object.entries(d.alias || {})) if (to && !cx.PAIRS.some((p) => p.x.no === to && p.ys.some((y) => y.no === no))) issues.push(`alias: ${no}을 최초 공고 ${to}에 잇지 못함`);
+    if (!cx.Z) for (const [no, to] of Object.entries(d.alias || {})) if (to && !cx.PAIRS.some((p) => p.x.no === to && p.ys.some((y) => y.no === no))) issues.push(`alias: ${no}을 최초 공고 ${to}에 잇지 못함`);
     for (const x of d.sections.flatMap((s) => s.body).filter((x) => x.block === 'more')) {
       const nos = new Set(x.rows.flatMap(([, g]) => nosOf(g)));
       for (const p of cx.PAIRS) if (p.x.date >= (x.from || '') && !nos.has(p.x.no)) issues.push(`추가모집 표에 없는 최초 공고: ${p.x.no} ${p.x.name}`);
@@ -540,6 +544,7 @@ export function lint(cx, page, posts) {
   // 자료가 묵었는지는 --date가 아니라 진짜 오늘로 본다
   if ((Date.parse(kst()) - Date.parse(cx.at)) / 864e5 > 2) issues.push(cx.Y ? `서울시 자료가 ${cx.at}에 받은 것 — node zip/youth.mjs --fetch --recent` : `청약홈 자료가 ${cx.at}에 받은 것 — node zip/apply_data.mjs --refresh`);
   if (cx.Y) { issues.push(...youthIssues(cx)); if (!d.basis) issues.push('basis: 맨 아래 자료 문장에 적을 자료 이름이 없음'); }
+  if (cx.Z) issues.push(...lottoIssues(cx));
   if (/<script|<iframe|<form|\son\w+=|javascript:/i.test(html)) issues.push('본문에 스크립트·이벤트 속성이 있음(방화벽이 막음)');
   for (const m of html.matchAll(/<img [^>]*>/g)) if (!/ alt="[^"]+"/.test(m[0])) issues.push(`설명이 없는 그림 ${m[0].slice(0, 80)}`);
   if ((html.match(/<img /g) || []).length !== (html.match(/<figcaption>[^<]*(?:조감도|투시도)[^<]* · |<p class="c">(?:조감도|투시도)[^<]* · /g) || []).length) issues.push('출처가 없는 그림이 있음');
@@ -553,13 +558,14 @@ export function lint(cx, page, posts) {
 // picAt: 'url'이면 사이트에 올라간 그림만, 'local'이면 미리보기 폴더에서 보는 그림. given: 파일 대신 쓸 글(시험용)
 export async function open(key, today = kst(), picAt = 'url', given) {
   const file = given || JSON.parse(await readFile(join(ROOT, `zip/hubs/${key}.json`), 'utf8')), Y = file.youth ? await youthData(today) : undefined, text = Y ? { pick: 'false', groups: {}, live: {}, short: {}, ...file } : file; // 청년안심주택은 청약홈에 없다 — 공고 목록을 비우고 Y만 쓴다
-  const raw = Y ? null : await load(), at0 = { ...contextOf(text, Y ? [] : records(raw), await trades(text), today), ...(Y && { Y }) }, pics = await sitePictures(Y ? await youthPictures(text.pics) : await loadPictures()), d = atDate(text, today, (w) => evalIn(at0, w) === true), cx = { ...at0, d, text, pics: picAt === 'local' && !Y ? await draftPictures(pics, key) : pics, picAt, at: Y ? Y.at : new Date(Date.parse(raw.at) + 9 * 36e5).toISOString().slice(0, 10) };
+  const raw = Y ? null : await load(), recs = Y ? [] : records(raw), Z = file.lotto && await lottoData(recs, today, file), at0 = { ...contextOf(text, recs, await trades(text), today), ...(Y && { Y }), ...(Z && { Z }) }, pics = await sitePictures(Y ? await youthPictures(text.pics) : await loadPictures()), d = atDate(text, today, (w) => evalIn(at0, w) === true), cx = { ...at0, d, text, pics: picAt === 'local' && !Y ? await draftPictures(pics, key) : pics, picAt, at: Y ? Y.at : new Date(Date.parse(raw.at) + 9 * 36e5).toISOString().slice(0, 10) };
   const keys = new Set([...Object.keys(d.live), ...Object.values(d.receipt || {}).filter((c) => c.cite).map((c) => c.cite[0]), ...[d.lead, ...d.sections].flatMap((s) => (s.cite || []).map((c) => c[1]))]), posts = {};
   for (const k of keys) posts[k] = await readFile(join(ROOT, `data/zip_deep/${k}.json`), 'utf8').catch(() => '');
   cx.hubs = {}; // [[h:글자|키]]가 가리키는 지역 페이지 주소. 쓰다 만 지역 파일 때문에 이 페이지가 멈추지 않게, 못 읽으면 없는 키로 본다
   for (const [, , k] of JSON.stringify(text).matchAll(HUB)) { const { slug } = await readFile(join(ROOT, `zip/hubs/${k}.json`), 'utf8').then(JSON.parse).catch(() => ({})); if (slug) cx.hubs[k] = siteUrl(slug); }
-  // 청년안심주택 블록의 모양은 이 페이지 본문에 싣는다. inner.css에 넣으면 같은 틀을 쓰는 다른 페이지까지 모두 받는다
-  const css = Y ? (await readFile(join(ROOT, 'zip/inner_youth.css'), 'utf8')).replace(/\/\*[\s\S]*?\*\//g, '').replace(/\s*\n\s*/g, '') : '';
+  if (Z) for (const k of Object.values(PLACES)) { const { slug } = await readFile(join(ROOT, `zip/hubs/${k}.json`), 'utf8').then(JSON.parse).catch(() => ({})); if (slug) cx.hubs[k] = siteUrl(slug); }
+  // 청년안심주택·무순위 청약 블록의 모양은 이 페이지 본문에 싣는다. inner.css에 넣으면 같은 틀을 쓰는 다른 페이지까지 모두 받는다
+  const css = Y || Z ? (await readFile(join(ROOT, `zip/inner_${Y ? 'youth' : 'lotto'}.css`), 'utf8')).replace(/\/\*[\s\S]*?\*\//g, '').replace(/\s*\n\s*/g, '') : '';
   return { d, cx, posts, html: `${css && `<style>${css}</style>\n`}${render(cx)}` };
 }
 

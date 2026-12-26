@@ -1,0 +1,175 @@
+/* 「무순위 청약」 페이지의 블록(zip/lotto_blocks.mjs). hub.mjs open()이 이 페이지 본문 맨 앞에 싣는다(왼쪽 꺾쇠 글자를 쓰지 않는다). 색·글꼴·직각 모서리는 inner.css의 것만 쓴다 */
+.az-rg .zc{font-size:17px;font-weight:600;margin-bottom:14px}
+.az-rg [class^="s-z"]>.tx.pre{max-width:44em}
+.az-rg .zn{border-top:2px solid currentColor;padding:16px 0}
+.az-rg [class^="s-z"] figcaption .src{max-width:62em}
+.az-rg .top figcaption,.az-rg .s-wall :is(.c,.p small){font-size:14px}
+.az-rg [class^="s-z"] td a{padding:13px 0}
+/* 접수를 앞둔 공고: 노란 칸은 날짜마다 한 번, 짙은 칸에 단지 목록 */
+.az-rg .zu .dt{padding:18px var(--pad) 20px}
+.az-rg .zu .in{padding:6px var(--pad) 10px}
+.az-rg .zu li{padding:0 0 9px;line-height:1.45}
+.az-rg .zu li+li{border-top:1px solid var(--ld)}
+.az-rg .zu h3{display:flex;flex-wrap:wrap;align-items:center;column-gap:10px;margin-bottom:-6px;font-size:20px;line-height:1.35}
+.az-rg .zu h3 a{display:inline-flex;align-items:center;min-height:44px;box-sizing:border-box;padding:5px 0;text-decoration:underline;text-decoration-color:var(--yel);text-decoration-thickness:1.5px;text-underline-offset:6px}
+.az-rg .zu h3 small{font-size:15px;font-weight:400;color:var(--soft)}
+.az-rg .zu .q{display:flex;flex-wrap:wrap;gap:0 14px;font-size:16px}
+.az-rg .zu .q small{font-size:15px;color:var(--soft)}
+.az-rg .zu :is(.g,.w,.d){font-size:15px;color:var(--soft)}
+.az-rg .zu .g{display:flex;flex-wrap:wrap;gap:0 12px}
+.az-rg .zu .g b{color:#fff;font-weight:600}
+.az-rg .zu i{font-style:normal}
+/* 남은 세대와 경쟁률: 이 페이지의 주인공 */
+.az-inn .s-zband{background:var(--ink)}
+.az-rg .zb .key .m::before{background:#fff;width:3px;height:15px;vertical-align:-2px}
+.az-rg .zb svg{display:block;width:100%;height:auto;margin-top:18px;font-family:var(--az-font);overflow:visible}
+.az-rg .zb svg.w{display:none}
+.az-rg .zb path{fill:none}
+.az-rg .zb .g{stroke:var(--ld);stroke-width:1}
+.az-rg .zb .one{stroke:var(--soft);stroke-width:1.5;stroke-dasharray:4 3}
+.az-rg .zb .b{stroke:var(--ld);stroke-width:1}
+.az-rg .zb .d{stroke:var(--sky)}
+.az-rg .zb path.u{stroke:var(--yel)}
+.az-rg .zb .md{stroke:#fff;stroke-width:2.5}
+.az-rg .zb text{fill:#fff;font-size:15px;paint-order:stroke;stroke:var(--ink);stroke-width:5px;stroke-linejoin:round}
+.az-rg .zb .a{fill:var(--soft)}
+.az-rg .zb .o1{fill:#fff;font-weight:600}
+.az-rg .zb .n :is(.a,.s){font-size:15.8px}
+.az-rg .zb .t{font-family:var(--az-serif);font-weight:700;font-size:21px;letter-spacing:-.03em}
+.az-rg .zb .s{fill:var(--soft)}
+.az-rg .zb .v{font-weight:600;font-size:16px}
+/* 1순위 결과 뒤 무순위: 단지 하나가 칸 하나 */
+.az-inn .s-zback{background:var(--navy)}
+.az-rg .s-zback .src{color:var(--mist)}
+.az-rg .zk .key .y::before{background:#fff}
+.az-rg .zk .key .e::before{background:none;border:1px solid var(--mist)}
+.az-rg .zk ol{margin-top:20px}
+.az-rg .zk li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 14px;align-items:baseline;padding:16px 0 14px;border-top:1px solid rgba(255,255,255,.3)}
+.az-rg .zk h3{font-family:var(--az-serif);font-size:23px;letter-spacing:-.03em}
+.az-rg .zk .c{font-size:16px}
+.az-rg .zk .c b{font-family:var(--az-serif);font-size:25px;letter-spacing:-.03em;white-space:nowrap}
+.az-rg .zk li>div{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:3px;margin:8px 0 6px}
+.az-rg .zk :is(i,u){box-sizing:border-box;width:10px;height:12px;background:#fff}
+.az-rg .zk u{background:none;border:1px solid var(--mist)}
+.az-rg .zk .r{grid-column:1/-1;font-size:15px;color:var(--mist)}
+/* 한 단지의 회차와 되풀이한 단지 */
+.az-inn .s-zrounds{background:var(--mist);color:var(--ink)}
+.az-inn .s-zrepeat{background:#fff;color:var(--ink)}
+.az-rg :is(.s-zrounds,.s-zrepeat) .src{color:var(--dim)}
+.az-rg .zr h3{font-family:var(--az-serif);font-size:24px;letter-spacing:-.03em}
+.az-rg .zr .fi{font-size:15px;color:var(--dim)}
+.az-rg .zr ol{margin-top:14px}
+.az-rg .zr li{display:grid;grid-template-columns:82px minmax(0,1fr) 76px;gap:0 8px;align-items:center;min-height:33px;font-size:15px;line-height:1.3}
+.az-rg .zr li div{display:flex;align-items:center;gap:7px;padding-right:58px}
+.az-rg .zr i{display:block;height:20px;min-width:2px;background:var(--navy)}
+.az-rg .zr .u{background:var(--yel)}
+.az-rg .zr li b{flex:none;margin-right:-58px;font-weight:600;white-space:nowrap}
+.az-rg .zr li small{font-size:14px;font-weight:400;margin-left:1px}
+.az-rg .zr .q{text-align:right;white-space:nowrap}
+.az-rg .zr+.zp{margin-top:46px}
+.az-rg .zp th:first-child{width:34%}.az-rg .zp th:nth-child(2){width:12%}.az-rg .zp th:nth-child(3){width:26%}
+/* 분양가와 실거래: 두 네모 사이의 간격 */
+.az-inn .s-zgap{background:var(--ink)}
+.az-rg .zg .key .p::before{background:#fff}
+.az-rg .zg ol{margin-top:20px}
+.az-rg .zg li{display:grid;grid-template-columns:auto 1fr;gap:0 10px;padding:12px 0 11px;border-top:1px solid var(--ld)}
+.az-rg .zg h3{grid-column:1/-1}
+.az-rg .zg h3 small{display:block;font-size:15px;font-weight:400;color:var(--soft)}
+.az-rg .zg h3 .az-nw+.az-nw{margin-left:5px}
+.az-rg .zg .tk{position:relative;grid-column:1/-1;grid-row:2;height:30px;margin:0 7px}
+.az-rg .zg .tk>*{position:absolute}
+.az-rg .zg s{top:0;bottom:0;border-left:1px solid var(--ld)}
+.az-rg .zg .tk i{top:13px;height:4px;background:var(--sky)}
+.az-rg .zg .tk b{top:8px;width:14px;height:14px;margin-left:-7px;background:var(--sky)}
+.az-rg .zg .tk .p{background:#fff}
+.az-rg .zg :is(.pr,.md){font-weight:600;line-height:1.4}
+.az-rg .zg .md{text-align:right}
+.az-rg .zg p small{margin-right:6px;font-size:14px;font-weight:400;color:var(--soft)}
+.az-rg .zg .md small span{display:none}
+.az-rg .zg .df{grid-column:1/-1;font-size:15px;color:var(--soft)}
+.az-rg .zg .ax{display:block;border:0;padding:0}
+.az-rg .zg .ax .tk{height:26px}
+.az-rg .zg em{font-style:normal;font-size:14px;color:var(--soft);transform:translateX(-50%);white-space:nowrap}
+/* 시·도 표: 막대의 노란 부분이 1대 1 미만 */
+.az-inn .s-zregion{background:#fff;color:var(--ink)}
+.az-rg .s-zregion .src{color:var(--dim)}
+.az-rg .zo th:first-child{width:31%}.az-rg .zo th:nth-child(2){width:20%}.az-rg .zo th:nth-child(3){width:28%}
+.az-rg .zo i{display:block;height:10px;margin-top:6px;background:var(--navy)}
+.az-rg .zo u{display:block;height:10px;background:var(--yel)}
+/* 공고에서 계약까지 */
+.az-inn .s-zflow{background:var(--pale);color:var(--ink)}
+.az-rg .s-zflow .src{color:var(--dim)}
+.az-rg .zf li{position:relative;padding:0 0 18px 24px;border-left:3px solid var(--navy)}
+.az-rg .zf li::before{content:"";position:absolute;left:-9px;top:5px;width:15px;height:15px;background:var(--navy)}
+.az-rg .zf .z{border-color:transparent;padding-bottom:0}
+.az-rg .zf h3{font-size:19px}
+.az-rg .zf li p{font-weight:600}
+.az-rg .zf b{font-family:var(--az-serif);font-size:64px;line-height:1.1;letter-spacing:-.05em;margin-right:4px}
+.az-rg .zf figcaption{margin-top:18px}
+@media (min-width:641px){
+.az-rg .zb svg.n{max-width:540px}
+.az-rg .zk :is(i,u){width:13px;height:16px}
+.az-rg .zr li{grid-template-columns:104px minmax(0,1fr) 96px;font-size:16px}
+.az-rg .zg li{grid-template-columns:200px 100px minmax(0,1fr) 128px;align-items:center}
+.az-rg .zg h3,.az-rg .zg .tk{grid-column:auto;grid-row:auto}
+.az-rg .zg h3{grid-row:1/3}
+.az-rg .zg p small{display:block;margin:0}.az-rg .zg .md small span{display:inline}
+.az-rg .zg .df{grid-column:2/-1;text-align:right}
+.az-rg .zg .pr{text-align:right}
+.az-rg .zg .ax{display:grid}
+.az-rg .zg .ax .tk{grid-column:3}
+.az-rg .zu .dt{padding:22px 28px;align-content:start}
+.az-rg .zu .in{padding:8px 26px 10px;display:block}
+.az-rg .zf ol{display:flex}
+.az-rg .zf li{flex:var(--d,3) 1 0;padding:30px 12px 0 0;border-left:0;border-top:3px solid var(--navy)}
+.az-rg .zf li::before{left:0;top:-9px}
+.az-rg .zf .z{flex:0 0 74px;border-color:transparent}
+}
+@media (min-width:1000px){
+.az-rg [class^="s-z"]>.mn+.tx{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:20px 52px;margin-top:52px}
+.az-rg [class^="s-z"]>.mn+.tx>*{margin:0}
+.az-rg .zu .dt{padding:30px 28px 34px var(--pad)}
+.az-rg .zu .in{padding:14px var(--pad) 14px 32px;display:grid;align-content:center}
+.az-rg .zu li{display:grid;grid-template-columns:minmax(0,1fr) 278px;gap:0 18px;padding:9px 0 14px;align-items:center}
+.az-rg .zu h3{margin:0}
+.az-rg .zu li p{grid-column:2}
+.az-rg .zu li .g{grid-column:1;grid-row:2;align-self:start}
+.az-rg .zu .w{align-self:start}
+.az-rg .zb svg.w{display:block;margin-top:26px}.az-rg .zb svg.n{display:none}
+.az-rg .zb .w .t{font-size:25px}
+.az-rg .zk li{grid-template-columns:200px minmax(0,1fr) 250px;gap:0 32px;padding:20px 0;align-items:center}
+.az-rg .zk h3{font-size:30px}
+.az-rg .zk li>div{grid-column:2;grid-row:1/3;margin:0}
+.az-rg .zk h3{grid-row:1/3}
+.az-rg .zk :is(.c,.r){grid-column:3}
+.az-rg .zk .c{align-self:end}.az-rg .zk .r{align-self:start}
+.az-rg .zk .c b{font-size:32px}
+.az-rg .s-zrounds>.mn:has(.zr+.zp){display:grid;grid-template-columns:minmax(0,7fr) minmax(0,6fr);gap:0 72px;align-items:start}
+.az-rg .zr+.zp{margin-top:0}
+.az-rg .zr li{min-height:38px}
+.az-rg .zr i{height:24px}
+.az-rg .zg li{grid-template-columns:clamp(200px,20vw,280px) 96px minmax(0,1fr) 116px 138px;gap:0 clamp(14px,1.8vw,26px);padding:13px 0}
+.az-rg .zg h3{grid-row:auto}
+.az-rg .zg .df{grid-column:auto;font-size:15px}
+.az-rg .zg .df .az-nw{display:block;font-size:16px;color:#fff}
+.az-rg .zg .ax{padding:0}
+.az-rg .s-zregion{display:grid;grid-template-columns:7fr 5fr;gap:0 72px;align-items:start}
+.az-rg .s-zregion>:is(h2,.pre){grid-column:1/-1}
+.az-rg .s-zregion>:is(.mn,.tx:not(.pre)){margin-top:40px}
+.az-rg .s-zregion>.mn+.tx{display:block;position:sticky;top:40px}
+.az-rg .s-zregion>.mn+.tx>*+*{margin-top:18px}
+.az-rg .zf b{font-size:112px;line-height:1}
+.az-rg .zf li{padding-top:34px}
+.az-rg .zf h3{font-size:22px}
+.az-rg .zf .z{flex-basis:120px}
+}
+@media (min-width:1200px){
+.az-rg .zu .dt{padding-right:40px}.az-rg .zu .in{padding-left:48px}
+.az-rg .zu li{grid-template-columns:minmax(0,1fr) 262px 136px;gap:0 24px}
+.az-rg .zu h3{font-size:23px}
+.az-rg .zu .q{grid-column:2;grid-row:1/3;display:block;font-size:17px}
+.az-rg .zu .q>b{display:block}
+.az-rg .zu li .w{grid-column:3;grid-row:1/3;align-self:center}
+.az-rg .zu .w .az-nw{display:block}.az-rg .zu .w i{display:none}
+.az-rg .zu .d{grid-column:2/-1}
+}
