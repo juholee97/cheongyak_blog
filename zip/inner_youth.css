@@ -1,0 +1,149 @@
+/* 「청년안심주택」 페이지의 블록(zip/youth_blocks.mjs). zip/inner.css 뒤에 붙는다. 색·글꼴·직각 모서리는 그 파일의 것만 쓴다 */
+.az-rg .yc{font-size:17px;font-weight:600;margin-bottom:14px}
+.az-rg [class^="s-y"]>.tx.pre{max-width:44em}
+/* 접수 일정: 노란 칸에 날짜, 그 옆에 그날 시작하는 단지 */
+.az-inn .s-yopen{background:var(--pale);color:var(--ink)}
+.az-rg .s-yopen .src{color:var(--dim);margin:0}
+.az-rg .yo{margin:14px calc(var(--pad)*-1) 0;background:var(--ink);color:#fff}
+.az-rg .yo+.yo{margin-top:3px}
+.az-rg .yo+.src{margin-top:18px}
+.az-rg .yd{background:var(--yel);color:var(--ink);padding:20px var(--pad) 20px;display:grid;align-content:start;line-height:1.4;font-weight:600}
+.az-rg .yd b{display:block;font-family:var(--az-serif);font-size:54px;line-height:1.12;letter-spacing:-.05em;white-space:nowrap}
+.az-rg .yd span{display:block}
+.az-rg .yd b+span{margin-top:6px}
+.az-rg .yo ul{padding:4px var(--pad) 10px}
+.az-rg .yo li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 14px;padding:16px 0 4px;line-height:1.55}
+.az-rg .yo li+li{border-top:1px solid var(--ld)}
+.az-rg .yo h3{grid-column:1/-1}
+.az-rg .yo h3 small{font-size:15px;font-weight:400;color:var(--soft);margin-left:4px;white-space:nowrap}
+.az-rg .yo .u{font-weight:600}
+.az-rg .yo .w{text-align:right}
+.az-rg .yo .r{font-size:15px;color:var(--soft);align-self:center}
+.az-rg .yo .r .az-nw{display:block}
+.az-rg .yo .l{text-align:right}
+.az-rg .yo .l a{display:inline-flex;align-items:center;min-height:48px;font-weight:600;font-size:16px;text-decoration-color:var(--yel);white-space:nowrap}
+.az-rg .yo.no>p{padding:22px var(--pad) 26px;max-width:32em}
+/* 그림의 이름과 출처 */
+.az-rg .top figcaption,.az-rg .s-ywall :is(.c,.p small){font-size:14px}
+/* 요일: 많은 칸이 노랑 */
+.az-inn .s-yweek{background:var(--mist);color:var(--ink)}
+.az-rg .s-yweek .src{color:var(--dim)}
+.az-rg .yr+.yr{margin-top:22px}
+.az-rg .yr p{font-weight:600;margin-bottom:8px}
+.az-rg .yr>div{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px}
+.az-rg .yr i{display:grid;justify-items:center;align-content:center;min-height:74px;background:var(--navy);color:#fff;font-style:normal;line-height:1.3}
+.az-rg .yr small{font-size:14px}
+.az-rg .yr b{font-family:var(--az-serif);font-weight:700;font-size:22px;letter-spacing:-.03em}
+.az-rg .yr .t{background:var(--yel);color:var(--ink)}
+.az-rg .yr .z{background:var(--pale);color:var(--dim)}
+.az-rg .yw figcaption{margin-top:14px}
+/* 월세 구간: 이 페이지의 주인공 */
+.az-inn .s-ybands{background:var(--ink)}
+.az-rg .s-ybands .key .n::before{background:#fff}
+.az-rg .yb-l{margin-top:26px}
+.az-rg .yb-l>li{padding:18px 0 22px;border-top:1px solid var(--ld)}
+.az-rg .yb-l h3{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.az-rg .yb-l h3 b{font-family:var(--az-serif);font-weight:700;font-size:60px;line-height:1.1;letter-spacing:-.05em;white-space:nowrap}
+.az-rg .yb-l h3 b small{font-size:25px;letter-spacing:-.03em;margin-left:3px}
+.az-rg .yb-l h3>span{font-size:17px;font-weight:600;white-space:nowrap;color:var(--soft)}
+.az-rg .yb-l ul{display:flex;flex-wrap:wrap;gap:7px 16px;margin-top:12px}
+.az-rg .yb-l ul li{font-size:16px;line-height:1.5}
+.az-rg .yb-l ul small{font-size:14px;color:var(--soft)}
+.az-rg .yb-l .u{background:var(--yel);color:var(--ink);padding:0 6px}
+.az-rg .yb-l .u small{color:inherit}
+/* 권역별 표 */
+.az-inn .s-ytable{background:#fff;color:var(--ink)}
+.az-rg .s-ytable .src{color:var(--dim)}
+.az-rg .yz{border-top:2px solid var(--ink)}
+.az-rg .yz:last-of-type{border-bottom:2px solid var(--ink)}
+.az-rg .yz summary{position:relative;display:grid;gap:2px 20px;padding:16px 74px 16px 0;cursor:pointer;list-style:none;line-height:1.5}
+.az-rg .yz summary::-webkit-details-marker{display:none}
+.az-rg .yz summary::after{content:"펼치기";position:absolute;right:0;top:20px;font-size:16px;font-weight:600;color:var(--navy);text-decoration:underline;text-underline-offset:5px}
+.az-rg .yz[open] summary::after{content:"접기"}
+.az-rg .yz summary:hover b{text-decoration:underline;text-decoration-color:var(--yel);text-decoration-thickness:4px;text-underline-offset:6px}
+.az-rg .yz summary:focus-visible{outline-color:var(--navy)}
+.az-rg .yz b{font-family:var(--az-serif);font-size:27px;line-height:1.35;letter-spacing:-.03em}
+.az-rg .yz .g{font-size:15px;color:var(--dim)}
+.az-rg .yz .k{font-weight:600}
+.az-rg .yz .k .az-nw+.az-nw{margin-left:6px}
+.az-rg .yz .tb{margin:0 0 30px}
+.az-rg .yz .tb caption{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.az-rg .yt th:nth-child(n){vertical-align:bottom}
+.az-rg .yt th:first-child{width:36%}.az-rg .yt th:nth-child(2){width:27%}.az-rg .yt th:nth-child(3){width:20%}.az-rg .yt th:nth-child(4){width:17%}
+.az-rg .yt td:nth-child(3){font-weight:600}
+.az-rg .yt .na{white-space:normal;font-size:14px}
+.az-rg .yt .h td{border-bottom:0;padding-bottom:0}
+.az-rg .yt .cp td{padding-top:2px;font-size:14px;font-weight:400;color:var(--dim)}
+/* 추가모집이 잦은 단지: 공고 하나가 칸 하나 */
+.az-inn .s-yagain{background:var(--navy)}
+.az-rg .s-yagain .src{color:var(--mist)}
+.az-rg .ya .key .o::before{background:#fff}.az-rg .ya .key .d::before{background:var(--deep)}
+.az-rg .ya ol{display:grid;gap:22px;margin-top:22px}
+.az-rg .ya li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 14px;align-items:end}
+.az-rg .ya h3 small{font-size:15px;font-weight:400;color:var(--mist);display:block;margin:0}
+.az-rg .ya .c{font-family:var(--az-serif);font-size:32px;line-height:1.1;letter-spacing:-.04em;color:var(--yel);white-space:nowrap}
+.az-rg .ya .c small{font-family:var(--az-font);font-size:15px;letter-spacing:0;margin-left:5px;color:#fff}
+.az-rg .ya li>div{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:3px}
+.az-rg .ya i{display:grid;place-content:center;width:32px;height:34px;background:#fff;color:var(--ink);font-style:normal;font-size:15px;font-weight:600;line-height:1.3;text-align:center}
+.az-rg .ya i small{display:none}
+.az-rg .ya .d:is(i){background:var(--deep);color:#fff;font-size:14px;font-weight:400}
+.az-rg .ya figcaption{margin-top:22px}
+@media (min-width:641px){
+.az-rg .yo{display:grid;grid-template-columns:250px minmax(0,1fr);margin-inline:0}
+.az-rg .yd b{font-size:46px}
+.az-rg .yd{padding:22px 20px}
+.az-rg .yo ul,.az-rg .yo.no>p{padding-inline:24px}
+.az-rg .yr i{min-height:92px}
+.az-rg .yr b{font-size:32px}
+.az-rg .yr small{font-size:16px}
+.az-rg .yb-l>li{display:grid;grid-template-columns:200px minmax(0,1fr);gap:0 28px;align-items:start}
+.az-rg .yb-l h3{display:grid;justify-content:start;gap:4px}
+.az-rg .yb-l ul{margin-top:10px}
+.az-rg .yz summary{grid-template-columns:110px minmax(0,1fr) auto;align-items:baseline;padding-right:96px}
+.az-rg .yz .cp td,.az-rg .yz td small{font-size:15px}
+}
+@media (min-width:1000px){
+.az-rg [class^="s-y"]>.mn+.tx{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:20px 52px;margin-top:52px}
+.az-rg [class^="s-y"]>.mn+.tx>*{margin:0}
+.az-rg .yo{grid-template-columns:minmax(300px,4fr) 9fr;margin:16px calc(var(--pad)*-1) 0}
+.az-rg .yd{padding:34px 32px 34px var(--pad);align-content:stretch}
+.az-rg .yd>div{position:sticky;top:28px;align-self:start}
+.az-rg .yd b{font-size:clamp(56px,5.6vw,92px)}
+.az-rg .yo ul{padding:14px var(--pad) 14px 48px}
+.az-rg .yo.no>p{padding:40px var(--pad) 40px 48px;align-self:center;font-size:20px}
+.az-rg .yo h3{font-size:20px}
+.az-rg .s-yweek{display:grid;grid-template-columns:4fr 8fr;gap:0 72px;align-items:start}
+.az-rg .s-yweek>h2{grid-column:1;grid-row:1;font-size:clamp(27px,2.7vw,40px)}
+.az-rg .s-yweek>.mn{grid-column:2;grid-row:1/4;margin:0}
+.az-rg .s-yweek>.tx{grid-column:1;display:block;margin-top:24px}
+.az-rg .s-yweek>.tx>*+*{margin-top:18px}
+.az-rg .yr i{min-height:112px}
+.az-rg .yr b{font-size:clamp(34px,3.2vw,44px)}
+.az-rg .yb-l>li{grid-template-columns:minmax(290px,3fr) 9fr;padding:26px 0 30px}
+.az-rg .yb-l h3 b{font-size:104px;line-height:1}
+.az-rg .yb-l h3{gap:12px}
+.az-rg .yb-l h3 b small{font-size:34px}
+.az-rg .yb-l ul{gap:10px 22px;margin-top:12px}
+.az-rg .yb-l ul li{font-size:18px}
+.az-rg .yb-l ul small{font-size:15px}
+.az-rg .yz summary{grid-template-columns:150px minmax(0,1fr) auto;padding-block:20px}
+.az-rg .yz summary::after{top:36px}
+.az-rg .yz b{font-size:32px}
+.az-rg .yz .tb{font-size:17px}
+.az-rg .ya ol{gap:0}
+.az-rg .ya li{grid-template-columns:minmax(0,206px) 70px minmax(0,1fr);gap:0 20px;align-items:center;padding:12px 0;border-top:1px solid rgba(255,255,255,.25)}
+.az-rg .ya li>div{grid-column:auto}
+.az-rg .ya h3 small{display:block;margin:0}
+.az-rg .ya .c{font-size:44px}
+.az-rg .ya i{width:40px;height:54px;font-size:17px}
+.az-rg .ya i small{display:block;font-size:14px;font-weight:400}
+.az-rg .ya .d:is(i){font-size:15px}
+}
+@media (min-width:1200px){
+.az-rg .yo li{grid-template-columns:minmax(0,5fr) minmax(0,2.4fr) minmax(0,3fr) minmax(0,3.2fr) auto;gap:0 20px;align-items:center;padding:12px 0;min-height:76px}
+.az-rg .yo h3{grid-column:auto}
+.az-rg .yo h3 small{display:block;margin:0}
+.az-rg .yo .w{text-align:left}
+.az-rg .ya li{grid-template-columns:minmax(0,300px) 78px minmax(0,1fr)}
+.az-rg .ya i{width:48px;font-size:18px}
+}

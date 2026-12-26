@@ -24,7 +24,7 @@ export const parseRent = (xml) => [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)]
 }));
 
 // 시군구·달 → 거래 목록. 지난 달은 파일에 저장해 다시 받지 않는다(일일 호출 한도)
-async function month(lawd, ym, key, kind) {
+export async function month(lawd, ym, key, kind) {
   const f = join(ROOT, 'data/rtms_cache', `${{ rh: 'rentrh', offi: 'rentoffi', sh: 'rentsh' }[kind] || 'rent'}_${lawd}_${ym}.json`), nowYm = new Date().toISOString().slice(0, 7).replace('-', ''), today = new Date().toISOString().slice(0, 10);
   const hit = JSON.parse(await readFile(f, 'utf8').catch(() => 'null'));
   if (hit?.v === 2 && (ym < nowYm || hit.at === today)) return hit.items;

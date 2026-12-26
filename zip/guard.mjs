@@ -17,6 +17,7 @@ export const DEFAULTS = {
   youtube: { day: 3000, month: 60000, paid: false, note: 'YouTube Data API 단위(검색 100·목록 1). 기본 무료 할당 하루 10,000 — 결제 계정은 연결하지 않았다' },
   vworld: { day: 20000, month: 400000, paid: false, note: '브이월드 지오코더(무료, 일일 한도 있음 — 2026-10-28 초과)' },
   sh: { day: 400, month: 6000, paid: false, note: 'SH 공고 게시판 읽기(공식 API 없음 — 목록·글·첨부 쪽 이미지 한 번에 1회). 사이트 부담을 줄이는 한도(2026-10-28 첨부 읽기 때문에 200→400)' },
+  soco: { day: 400, month: 4000, paid: false, note: '서울시 청년안심주택 누리집 읽기(공식 API 없음 — 모집공고 목록 10건·단지 한 곳에 1회, zip/youth.mjs). 사이트 부담을 줄이는 한도(2026-12-26)' },
   searchad: { day: 50, month: 500, paid: true, note: '네이버 검색광고 API 키워드 도구(tools/keyword_volume.mjs) — 조회는 광고비가 나가지 않는다고 알려졌지만 확인 못 함, 묶음 5개당 1회' },
   datago: { day: 8000, month: 160000, paid: false, note: '공공데이터포털(개발계정 API당 일 10,000)' },
   kakao_notify: { day: 5, month: 100, paid: true, note: '티스토리 무인 저장 카톡 알림(tistory/notify.mjs — claude -p haiku + PlayMCP 나와의 채팅방, 2026-11-19). API 키 로그인이면 과금될 수 있어 낮게' },

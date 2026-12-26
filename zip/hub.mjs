@@ -6,6 +6,8 @@
 // 올리는 쪽(zip/front.mjs innerPage)은 open()으로 만들고 lint()가 비어 있을 때만 쓴다. CSS는 zip/inner.css, 틀은 zip/site.mjs INNER_TEMPLATE. 매일 다시 만드는 지역은 front.mjs HUBS_LIVE.
 //
 // 글 자료(JSON):
+//   youth          true면 청년안심주택 페이지: 청약홈 공고 대신 zip/youth.mjs의 자료 Y를 식에서 쓰고(이름과 뜻은 그 파일의 build 위) 블록 yopen·yweek·ybands·ytable·yagain을 쓴다(zip/youth_blocks.mjs). match·pick·groups·live·short는 없어도 된다.
+//                  pics: [{ code: 단지 번호, file, alt, credit }]와 wallAt(그림 벽을 앞에 둘 블록). basis가 맨 아래 자료 문장이 된다. 예: nums [["98곳", "Y.rows.length"]]
 //   slug           워드프레스 주소(한글 — 영문만 있는 페이지 주소는 티스토리 달력이 버린다). title·description은 검색 제목·설명
 //   match·not      이 지역 공고인지 보는 정규식(주소). 이름만 같은 다른 지역(금천구 시흥동)을 not으로 뺀다
 //   pick           지역이 아니라 유형으로 모으는 페이지(신혼희망타운): match·not 대신 공고를 고르는 식. 공고는 x. 예: "x.special === '신혼희망타운'". 임대는 늘 뺀다. 식 PAIRS·ORPHANS와 블록 more는 이 모드에서만 쓴다
@@ -59,6 +61,8 @@ import { won } from './timeline.mjs';
 import { deepUrl, siteUrl, PATH_RE } from './deep.mjs';
 import { load, records, receiptOf, stateOf, is84, baseName } from './apply_data.mjs';
 import { cut, kindOf, price, priceOf, receiptInfo, innerShell } from './home.mjs'; // home.mjs도 이 파일을 읽는다(돌고 도는 import) — 함수 안에서만 쓰고 맨 바깥에서 부르지 않는다
+import { youthData } from './youth.mjs';
+import { YBLOCKS, youthPictures, shrinkPictures, headPic, youthWall, youthIssues } from './youth_blocks.mjs';
 import { ROOT } from '../tistory/common.mjs';
 
 const OUT = join(ROOT, 'preview/rebuild_20261224');
@@ -209,7 +213,7 @@ export function contextOf(d, all, trade, today) {
   for (const [k, e] of Object.entries(d.groups)) if (typeof e === 'string') { try { const v = evalIn(cx, e); if (!Array.isArray(v)) throw new Error('공고 배열이 아님'); G[k] = v.map((x) => r(typeof x === 'string' ? x : x?.no)); } catch (err) { throw new Error(`묶음 「${k}」의 식: ${err.message}`); } }
   return cx;
 }
-const envOf = (cx) => ({ r: cx.r, G: cx.G, OPEN: cx.OPEN, RATED: cx.RATED, RATEDALL: cx.RATEDALL, LIST: cx.list, LOT: cx.LOT, LOTALL: cx.LOTALL, p: cx.p, T: cx.T, resale: cx.resale, DEAL: cx.DEAL, DONG: cx.DONG, GUOF: cx.GUOF, GU: cx.GU, APT: cx.APT, AGAIN: cx.AGAIN, PAIRS: cx.PAIRS, LHOF: (no) => { const p = cx.PAIRS?.find((q) => q.x.no === no); if (!p) throw new Error(`최초 공고가 아닌 번호 ${no}`); return p; }, ORPHANS: cx.ORPHANS, receipt: cx.receipt, sum, won, md, ym, day, n, rate: rateText, pct, max: Math.max, min: Math.min, TODAY: cx.today, RS: cx.d.resale || cx.d.dong || cx.d.gu, RS_AT: cx.trade.at });
+const envOf = (cx) => ({ r: cx.r, G: cx.G, OPEN: cx.OPEN, RATED: cx.RATED, RATEDALL: cx.RATEDALL, LIST: cx.list, LOT: cx.LOT, LOTALL: cx.LOTALL, p: cx.p, T: cx.T, resale: cx.resale, DEAL: cx.DEAL, DONG: cx.DONG, GUOF: cx.GUOF, GU: cx.GU, APT: cx.APT, AGAIN: cx.AGAIN, PAIRS: cx.PAIRS, LHOF: (no) => { const p = cx.PAIRS?.find((q) => q.x.no === no); if (!p) throw new Error(`최초 공고가 아닌 번호 ${no}`); return p; }, ORPHANS: cx.ORPHANS, receipt: cx.receipt, sum, won, md, ym, day, n, rate: rateText, pct, max: Math.max, min: Math.min, TODAY: cx.today, RS: cx.d.resale || cx.d.dong || cx.d.gu, RS_AT: cx.trade.at, Y: cx.Y });
 // 식은 이 저장소의 zip/hubs/*.json에 우리가 쓴 것만 넣는다(밖에서 온 글자를 계산하지 않는다). more: 그 식에만 주는 이름(그림 by.test의 x)
 const evalIn = (cx, expr, more) => { const e = { ...envOf(cx), ...more }; return new Function(...Object.keys(e), `return (${expr})`)(...Object.values(e)); };
 // 글 속 {{이름}}에 넣을 값(자료의 vals): 글자는 그대로, 수는 쉼표를 넣어. 쓸 수 없는 값은 { bad: 까닭 }
@@ -398,31 +402,32 @@ function wall(cx, region, used) {
   return `<section class="s-wall"><h2>${cx.d.wallTitle ? esc(cx.d.wallTitle) : `${region}에서 최근에 나온 단지`}</h2><ul class="w${l.length}">${l.map(tile).join('')}</ul></section>`;
 }
 
+const eul = (t = '') => ((t.replace(/[^가-힣]/g, '').charCodeAt(t.replace(/[^가-힣]/g, '').length - 1) - 0xac00) % 28 ? '을' : '를');
 // 본문은 .az-inn(안쪽 페이지 공통 모양) > .az-rg. 구역 모양은 첫 블록 종류로 정한다(s-open·s-area·s-units·s-price·s-result·s-resale·s-list, lotto·dong·gu·again·score·more는 LOOK). 글 순서는 자료 그대로
 // cx.pics: loadPictures() 결과(없으면 그림 없이 나온다). cx.picAt: 'url'(사이트, 기본) | 'local'(미리보기)
 export function render(cx) {
   const d = filled(cx.d, valsOf(cx)), para = (t) => `<p>${inline(t, d)}</p>`, [big, ...rest] = d.title.split(': '), sub = rest.join(': '), region = big.replace(/\s*청약$/, '');
-  const lead = [...cx.list.filter((x) => x.no === d.head), ...cx.list].find((x) => pictureOf(cx.pics, x.no, cx.picAt)), pic = lead && pictureOf(cx.pics, lead.no, cx.picAt);
+  const lead = [...cx.list.filter((x) => x.no === d.head), ...cx.list].find((x) => pictureOf(cx.pics, x.no, cx.picAt)), own = lead && pictureOf(cx.pics, lead.no, cx.picAt), hp = cx.Y ? headPic(cx) : own && { pic: own, alt: `${plainName(lead)} ${own.label}`, cap: `${plainName(lead)} ${own.credit}` };
   const long = region.length > 5 ? ' style="font-size:min(15vw,max(66px,7.4vw),150px);white-space:normal"' : ''; // 「신혼희망타운 청약」은 지역 이름 크기로는 화면을 넘친다
-  const top = `<header class="top${pic ? '' : ' np'}">${pic ? `<figure>${pictureTag(pic, `${plainName(lead)} ${pic.label}`, true)}<figcaption>${esc(`${plainName(lead)} ${pic.credit}`)}</figcaption></figure>` : ''}<div class="hd"><h1><span class="nm"${long}>${big === region ? esc(big) : `<b>${esc(region)}</b> 청약`}</span>${sub ? ` <span class="sb">${nowrap(esc(sub))}</span>` : ''}</h1><dl>${figures(cx, d.figures).map(([k, v, s]) => `<div><dt>${k}</dt><dd><b>${v}</b><span>${s}</span></dd></div>`).join('')}</dl></div></header>`;
+  const top = `<header class="top${hp ? '' : ' np'}">${hp ? `<figure>${pictureTag(hp.pic, hp.alt, true)}<figcaption>${esc(hp.cap)}</figcaption></figure>` : ''}<div class="hd"><h1><span class="nm"${long}>${big === region ? esc(big) : `<b>${esc(region)}</b> 청약`}</span>${sub ? ` <span class="sb">${nowrap(esc(sub))}</span>` : ''}</h1><dl>${figures(cx, d.figures).map(([k, v, s]) => `<div><dt>${k}</dt><dd><b>${v}</b><span>${s}</span></dd></div>`).join('')}</dl></div></header>`;
   const section = (s) => {
     const kind = s.body.find((x) => x.block)?.block || (s.body.some((x) => x.ul) ? 'list' : 'text'), out = [];
     // 이어지는 문단은 한 덩어리로, 블록과 그 주석은 다른 덩어리로 묶어 넓은 화면에서 나란히 놓는다
     for (const x of s.body) {
-      const text = typeof x === 'string' || x.ul, h = typeof x === 'string' ? para(x) : x.ul ? `<ul>${x.ul.map((t) => { const m = t.match(/^([^:.]{2,30}): (.+)$/s); return `<li>${m ? `<b>${inline(m[1], d)}</b> ${inline(m[2], d)}` : inline(t, d)}</li>`; }).join('')}</ul>` : x.src ? `<p class="src">${inline(x.src, d)}</p>` : BLOCKS[x.block](cx, x), last = out.at(-1);
+      const text = typeof x === 'string' || x.ul, h = typeof x === 'string' ? para(x) : x.ul ? `<ul>${x.ul.map((t) => { const m = t.match(/^([^:.]{2,30}): (.+)$/s); return `<li>${m ? `<b>${inline(m[1], d)}</b> ${inline(m[2], d)}` : inline(t, d)}</li>`; }).join('')}</ul>` : x.src ? `<p class="src">${inline(x.src, d)}</p>` : (cx.Y && YBLOCKS[x.block] || BLOCKS[x.block])(cx, x), last = out.at(-1);
       if (last?.text === !!text) last.h += h; else out.push({ text: !!text, h });
     }
     const at = out.findIndex((o) => !o.text), more = s.body.find((x) => x.block === 'more' && x.years), blocks = kind === 'result' ? yearBlocks(cx) : more ? yearBlocks(cx, more) : '';
     return `<section class="${LOOK[kind] ? `s-${LOOK[kind]} ` : ''}s-${kind}"><h2>${inline(s.h, d)}</h2>${out.map((o, i) => `${i === at ? blocks : ''}<div class="${o.text ? (i < at ? 'tx pre' : 'tx') : 'mn'}">${o.h}</div>`).join('\n')}</section>`;
   };
-  const secs = d.sections.map((s) => ({ k: s.body.find((x) => x.block)?.block, h: section(s) })), at = secs.findIndex((s) => ['price', 'result', 'score', 'more', 'resale'].includes(s.k)), pictures = wall(cx, esc(d.place || region), lead?.no);
+  const secs = d.sections.map((s) => ({ k: s.body.find((x) => x.block)?.block, h: section(s) })), at = secs.findIndex((s) => (cx.Y ? [d.wallAt || 'ytable'] : ['price', 'result', 'score', 'more', 'resale']).includes(s.k)), pictures = cx.Y ? youthWall(cx) : wall(cx, esc(d.place || region), lead?.no);
   secs.splice(at < 0 ? secs.length : at, 0, { h: pictures });
   return `<div class="az-inn az-rg az-hub">
 ${top}
 <div class="lead">${d.lead.p.map(para).join('')}</div>
 ${secs.map((s) => s.h).filter(Boolean).join('\n')}
 <section class="s-end"><h2>자료</h2><div><ul>${d.sources.map(([t, u]) => `<li><a href="${esc(u)}">${esc(t)}</a></li>`).join('')}</ul>
-<p>${ym(cx.at)} ${+cx.at.slice(8)}일에 받은 청약홈 자료${d.basis ? `와 ${esc(d.basis)}` : ''}를 바탕으로 정리했습니다. 신청하기 전에는 입주자모집공고 원문을 꼭 확인하시기 바랍니다.</p></div></section>
+<p>${ym(cx.at)} ${+cx.at.slice(8)}일에 받은 ${cx.Y ? `${esc(d.basis)}${eul(d.basis)}` : `청약홈 자료${d.basis ? `와 ${esc(d.basis)}` : ''}를`} 바탕으로 정리했습니다. 신청하기 전에는 입주자모집공고 원문을 꼭 확인하시기 바랍니다.</p></div></section>
 </div>`.replace(HUB, (m, s, k) => (cx.hubs?.[k] ? `<a href="${esc(cx.hubs[k])}">${s}</a>` : m)); // 지역 페이지 링크는 문장에도 표의 묶음 제목에도 있어 다 만든 뒤에 바꾼다. 없는 키는 그대로 남겨 lint가 알린다
 }
 
@@ -442,6 +447,7 @@ export function lint(cx, html, posts) {
   for (const k of used) if (!Object.hasOwn(d.vals || {}, k)) issues.push(`vals에 없는 이름 {{${k}}}`);
   for (const [k, e] of Object.entries(d.vals || {})) { if (!used.has(k)) issues.push(`vals: 글에 쓰지 않은 이름 「${k}」`); if (vals[k].bad && shown.includes(k)) issues.push(`vals: 「${k}」를 계산하지 못함 — ${vals[k].bad} (${e})`); }
   if (/\{\{|\}\}/.test(`${d.title} ${d.description}`)) issues.push('제목: 제목과 설명에는 {{ }}를 쓰지 않는다(매일 바뀌면 검색에 보이는 제목이 흔들린다)');
+  const nums2 = (cx.Y?.rows || []).map((x) => x.short).filter((x) => /\d/.test(strip(x))); // 숫자가 든 단지 이름(유니트125)은 근거가 필요 없다
   for (const [i, { at, s, t }] of textsOf(d).entries()) {
     const ok = [], all = t.map(plain), has = (x) => all.some((y) => y.includes(x));
     for (const [shown, expr] of s.nums || []) {
@@ -464,7 +470,7 @@ export function lint(cx, html, posts) {
     const uniq = [...new Set(ok)].sort((a, b) => b.length - a.length);
     for (const [j, y] of all.entries()) {
       let left = strip(plain(blank[i].t[j])); // vals로 넣은 값은 빼고 본다
-      for (const x of uniq) left = left.split(strip(x)).join(' ');
+      for (const x of [...uniq, ...nums2]) left = left.split(strip(x)).join(' ');
       left = left.replace(/(\d+)(?:·(\d+))?㎡/g, (m, a, b) => ([a, b].filter(Boolean).every((q) => areas.has(+q)) ? '' : m));
       for (const m of left.match(/[\d,.]*\d/g) || []) issues.push(`${at}: 근거가 없는 숫자 ${m} — 「${y.slice(0, 60)}」`);
       for (const w of BANNED) if (y.replace(/기관추천|수익공유(?:형)?/g, '').includes(w)) issues.push(`${at}: 금지 표현 「${w}」`); // 공식 제도 이름은 뺀다(deep.mjs와 같다)
@@ -531,7 +537,8 @@ export function lint(cx, html, posts) {
   // 지구 묶음: 이름·주소에 그 지구가 있는데 묶음에 없는 분양 공고
   for (const [re, gs] of d.cover || []) { const inG = new Set(gs.flatMap(nosOf)); for (const x of cx.list) if (x.src === 'apt' && new RegExp(re).test(`${x.name} ${x.address}`) && !inG.has(x.no)) issues.push(`지구 표에 없는 공고: ${x.no} ${x.name}`); }
   // 자료가 묵었는지는 --date가 아니라 진짜 오늘로 본다
-  if ((Date.parse(kst()) - Date.parse(cx.at)) / 864e5 > 2) issues.push(`청약홈 자료가 ${cx.at}에 받은 것 — node zip/apply_data.mjs --refresh`);
+  if ((Date.parse(kst()) - Date.parse(cx.at)) / 864e5 > 2) issues.push(cx.Y ? `서울시 자료가 ${cx.at}에 받은 것 — node zip/youth.mjs --fetch --recent` : `청약홈 자료가 ${cx.at}에 받은 것 — node zip/apply_data.mjs --refresh`);
+  if (cx.Y) { issues.push(...youthIssues(cx)); if (!d.basis) issues.push('basis: 맨 아래 자료 문장에 적을 자료 이름이 없음'); }
   if (/<script|<iframe|<form|\son\w+=|javascript:/i.test(html)) issues.push('본문에 스크립트·이벤트 속성이 있음(방화벽이 막음)');
   for (const m of html.matchAll(/<img [^>]*>/g)) if (!/ alt="[^"]+"/.test(m[0])) issues.push(`설명이 없는 그림 ${m[0].slice(0, 80)}`);
   if ((html.match(/<img /g) || []).length !== (html.match(/<figcaption>[^<]*(?:조감도|투시도)[^<]* · |<p class="c">(?:조감도|투시도)[^<]* · /g) || []).length) issues.push('출처가 없는 그림이 있음');
@@ -542,9 +549,10 @@ export function lint(cx, html, posts) {
   return [...new Set(issues)];
 }
 
-// picAt: 'url'이면 사이트에 올라간 그림만, 'local'이면 미리보기 폴더에서 보는 그림
-export async function open(key, today = kst(), picAt = 'url') {
-  const text = JSON.parse(await readFile(join(ROOT, `zip/hubs/${key}.json`), 'utf8')), raw = await load(), at0 = contextOf(text, records(raw), await trades(text), today), pics = await sitePictures(await loadPictures()), d = atDate(text, today, (w) => evalIn(at0, w) === true), cx = { ...at0, d, text, pics: picAt === 'local' ? await draftPictures(pics, key) : pics, picAt, at: new Date(Date.parse(raw.at) + 9 * 36e5).toISOString().slice(0, 10) };
+// picAt: 'url'이면 사이트에 올라간 그림만, 'local'이면 미리보기 폴더에서 보는 그림. given: 파일 대신 쓸 글(시험용)
+export async function open(key, today = kst(), picAt = 'url', given) {
+  const file = given || JSON.parse(await readFile(join(ROOT, `zip/hubs/${key}.json`), 'utf8')), Y = file.youth ? await youthData(today) : undefined, text = Y ? { pick: 'false', groups: {}, live: {}, short: {}, ...file } : file; // 청년안심주택은 청약홈에 없다 — 공고 목록을 비우고 Y만 쓴다
+  const raw = Y ? null : await load(), at0 = { ...contextOf(text, Y ? [] : records(raw), await trades(text), today), ...(Y && { Y }) }, pics = await sitePictures(Y ? await youthPictures(text.pics) : await loadPictures()), d = atDate(text, today, (w) => evalIn(at0, w) === true), cx = { ...at0, d, text, pics: picAt === 'local' && !Y ? await draftPictures(pics, key) : pics, picAt, at: Y ? Y.at : new Date(Date.parse(raw.at) + 9 * 36e5).toISOString().slice(0, 10) };
   const keys = new Set([...Object.keys(d.live), ...Object.values(d.receipt || {}).filter((c) => c.cite).map((c) => c.cite[0]), ...[d.lead, ...d.sections].flatMap((s) => (s.cite || []).map((c) => c[1]))]), posts = {};
   for (const k of keys) posts[k] = await readFile(join(ROOT, `data/zip_deep/${k}.json`), 'utf8').catch(() => '');
   cx.hubs = {}; // [[h:글자|키]]가 가리키는 지역 페이지 주소. 쓰다 만 지역 파일 때문에 이 페이지가 멈추지 않게, 못 읽으면 없는 키로 본다
@@ -552,13 +560,15 @@ export async function open(key, today = kst(), picAt = 'url') {
   return { d, cx, posts, html: render(cx) };
 }
 
-async function preview(key, today) {
-  const { d, html } = await open(key, today, 'local'), out = join(OUT, `${key}.html`);
+export async function preview(key, today, given) {
+  const file = given || JSON.parse(await readFile(join(ROOT, `zip/hubs/${key}.json`), 'utf8')); if (file.youth) await shrinkPictures(file.pics);
+  const { d, cx, html } = await open(key, today, 'local', given), out = join(OUT, `${key}.html`);
+  const css = cx.Y ? await readFile(join(ROOT, 'zip/inner_youth.css'), 'utf8') : ''; // 아직 사이트에 나가는 길이 없는 스타일. inner.css보다 뒤에 붙인다
   await mkdir(OUT, { recursive: true });
-  await writeFile(out, await innerShell(d.title, d.description, html));
+  await writeFile(out, (await innerShell(d.title, d.description, html)).replace('</body>', () => (cx.Y ? `<style>\n${css}</style></body>` : '</body>')));
   console.log(`${out} (본문 ${n(Buffer.byteLength(html))}바이트)`);
 }
-async function shot(key) {
+export async function shot(key) {
   const { chromium } = await import('playwright'), { blockAnalytics } = await import('./shot.mjs'), { pathToFileURL } = await import('node:url'), b = await chromium.launch();
   try {
     await Promise.all([390, 768, 1024, 1400].map(async (w) => {
