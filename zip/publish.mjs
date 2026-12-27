@@ -19,7 +19,7 @@ export { RESULTS_PAGE_LIVE };
 import { loadViews } from './views.mjs';
 import { loadLog, saveLog, applyLog } from './revlog.mjs';
 import { purge } from './site.mjs';
-import { FRONT_LIVE, RESULTS_NATIONWIDE, HUBS_LIVE, frontPage, updateInner } from './front.mjs'; // 새 첫 화면·전국 결과·지역 페이지(2026-12-24). 꺼져 있으면 예전 openPage·resultsPage 그대로
+import { FRONT_LIVE, RESULTS_NATIONWIDE, HUBS_LIVE, frontPage, updateInner, isShaky } from './front.mjs'; // 새 첫 화면·전국 결과·지역 페이지(2026-12-24). 꺼져 있으면 예전 openPage·resultsPage 그대로
 import { loadStages, stageOf, stamped, stampLive, isEnded, deepFirst, unstampHeld } from './stage.mjs';
 import { noOf } from './deep_targets.mjs';
 
@@ -30,6 +30,26 @@ export const LINKS_OLD_FORM = false;
 export const calLink = (d, old = LINKS_OLD_FORM) => (old && d.slug ? `https://auleezip.com/deep-${d.key}/` : d.link);
 const kst = () => new Date(Date.now() + 9 * 3600e3);
 const ymd = (d) => d.toISOString().slice(0, 10);
+const rest = (ms) => new Promise((f) => setTimeout(f, ms)), line1 = (e) => String(e?.message || e).split('\n')[0];
+// 안쪽 페이지를 차례로 갱신하고, 사이트가 잠깐 답을 못 한 것('later')만 모아 1분, 3분 쉬고 다시(2026-12-27 07:00에 502로 4개가 갱신되지 않음). 끝내 못 한 키를 돌려준다
+export async function updateAll(keys, run, sleep = rest, waits = [60e3, 180e3]) {
+  const got = {};
+  for (let i = 0, todo = keys; ; i++) {
+    for (const k of todo) got[k] = await run(k);
+    todo = todo.filter((k) => got[k] === 'later');
+    if (!todo.length || i === waits.length) return keys.filter((k) => got[k] !== 'ok');
+    console.log(`사이트가 잠깐 답하지 않아 ${waits[i] / 60e3}분 쉬고 다시: ${todo.join(', ')}`);
+    await sleep(waits[i]);
+  }
+}
+// 캐시 비우기. 실패하면 10초, 60초 쉬고 두 번까지 다시(두 번 비워도 해가 없다)
+export async function purgeAgain(run, sleep = rest, waits = [10e3, 60e3]) {
+  for (let i = 0; ; i++) {
+    if (await run().catch(() => false)) return true;
+    if (i === waits.length) return false;
+    await sleep(waits[i]);
+  }
+}
 
 if (process.argv.includes('--check')) {
   const assert = (await import('node:assert/strict')).default;
@@ -109,6 +129,15 @@ if (process.argv.includes('--check')) {
       assert.ok(hb.includes(`<span>${R('2,565')}</span>`) && hb.includes(`<span>${R('30.7')}</span>`) && hb.includes(`<span>${R('1,000')}</span>`) && hb.includes(`<span>${R('999.9')}</span>`), '상세 표(999.95는 1,000, 999.94는 999.9)');
     }
   }
+  { // 잠깐의 사이트 오류만 쉬었다 다시(2026-12-27). list = 키마다 차례로 나올 결과
+    const go = async (list) => { const calls = [], rests = [], log = console.log; console.log = () => {}; try { return [await updateAll(Object.keys(list), async (k) => { calls.push(k); return list[k].shift(); }, async (ms) => { rests.push(ms); }), calls.join(''), rests]; } finally { console.log = log; } };
+    assert.deepEqual(await go({ a: ['ok'], b: ['ok'] }), [[], 'ab', []]); // 평소엔 기다리지 않는다
+    assert.deepEqual(await go({ a: ['ok'], b: ['later', 'ok'], c: ['no'], d: ['later', 'later', 'ok'] }), [['c'], 'abcdbdd', [60e3, 180e3]]);
+    assert.deepEqual(await go({ a: ['later', 'later', 'later', 'ok'], b: ['later', 'no'] }), [['a', 'b'], 'ababa', [60e3, 180e3]]);
+    assert.deepEqual([await go({ a: ['no'] }), await go({})], [[['a'], 'a', []], [[], '', []]]);
+    const purged = async (...l) => { const rests = []; return [await purgeAgain(async () => { const v = l.shift(); if (v === 'x') throw new TypeError('fetch failed'); return v; }, async (ms) => { rests.push(ms); }), rests, l.length]; };
+    assert.deepEqual([await purged(true), await purged(false, 'x', true), await purged(false, false, 'x', true)], [[true, [], 0], [true, [10e3, 60e3], 0], [false, [10e3, 60e3], 1]]);
+  }
   console.log('publish 점검 통과');
 } else if (process.argv[1]?.endsWith('publish.mjs')) {
   const go = process.argv.includes('--go');
@@ -132,9 +161,9 @@ if (process.argv.includes('--check')) {
       post.featured = fresh ? undefined : await uploadMedia(join(ROOT, 'data/zip_posts/img', `${r.no}.png`), `apt-${r.no}.png`, post.title).catch(() => undefined); // 대표 이미지(없으면 글만)
       post.title = stamped(post.title, stageOf(phases, today));
       post.html = applyLog(store, post, { today, first: pl.mode === 'at' ? pl.at.slice(0, 10) : today });
-      const o = await upsert(post, pl.mode === 'at' ? pl.at : null, pl.mode === 'now');
+      const o = await upsert(post, pl.mode === 'at' ? pl.at : null, pl.mode === 'now').catch((e) => ({ ok: false, status: 'error', link: line1(e) })); // 글 하나의 오류로 뒤의 페이지 갱신까지 멈추지 않게(2026-12-27)
       if (o.ok) await saveLog(store);
-      held = o.status === 'held' || o.status === 'stopped'; // 공개 안 된 글은 장부·목록·링크 목록에 넣지 않는다
+      held = ['held', 'stopped', 'error'].includes(o.status); // 공개 안 된 글은 장부·목록·링크 목록에 넣지 않는다
       res = ` → ${o.ok ? '✓' : '✗'} ${o.status} ${o.link}`;
     }
     if (pl.mode === 'now') live.push({ ...r, phases });
@@ -174,17 +203,19 @@ if (process.argv.includes('--check')) {
       if (id) Object.assign(v, { mid: id, url: (await wp(`media/${id}`)).source_url });
     }
     await (await import('node:fs/promises')).writeFile(join(ROOT, 'data/zip_views.json'), JSON.stringify(views, null, 1));
-    const front = FRONT_LIVE ? await frontPage(today) : undefined; // null = 못 만듦(까닭은 거기서 한 줄로 남긴다) → 첫 화면은 건드리지 않고 나머지만 갱신
-    const pages = [...(front === null ? [] : [['open-notices', '아파트 청약 공고 분석과 경쟁률', front ?? openPage(withSchedule(Object.values(reg), sched, today), today, res, deeps, views)]]), ['method', '비교 기준', methodPage()], ['about', '소개', aboutPage()], ['privacy', '개인정보처리방침', privacyPage()]];
-    let openId;
+    const front = FRONT_LIVE ? await frontPage(today) : undefined; // null·false = 못 만듦(까닭은 거기서 한 줄로 남긴다) → 첫 화면은 건드리지 않고 나머지만 갱신. false(사이트가 잠깐 답을 못 함)는 아래 updateAll에서 다시
+    const HOME = ['open-notices', '아파트 청약 공고 분석과 경쟁률'], pages = [...(front === null || front === false ? [] : [[...HOME, front ?? openPage(withSchedule(Object.values(reg), sched, today), today, res, deeps, views)]]), ['method', '비교 기준', methodPage()], ['about', '소개', aboutPage()], ['privacy', '개인정보처리방침', privacyPage()]];
+    let openId, homeLate = front === false;
     for (const [slug, title, html] of pages) { if (slug === 'open-notices') { const kb = (s) => Math.round(Buffer.byteLength(s || '') / 1024); console.log(`첫 화면 ${kb(html)}KB`, [...html.matchAll(/<tbody class="(s\d)">[\s\S]*?<\/tbody>/g)].map((m) => `${m[1]} ${kb(m[0])}KB`).join(' '), `격자 ${kb(html.match(/<section class="az-dgrid"[\s\S]*?<\/section>/)?.[0])}KB`); } // 워드프레스가 큰 글을 502로 거절한다(2026-10-31 122KB) — 크기를 늘 찍어 둔다
-const o = await upsertPage({ slug, title, html }); if (slug === 'open-notices') openId = o.id; console.log(`${o.ok ? '✓' : '✗'} 페이지 ${slug} ${o.link}`); }
+try { const o = await upsertPage({ slug, title, html }); if (slug === 'open-notices') openId = o.id; console.log(`${o.ok ? '✓' : '✗'} 페이지 ${slug} ${o.link}`); } catch (e) { console.log(`✗ 페이지 ${slug} ${line1(e)}`); if (slug === 'open-notices') homeLate = isShaky(e); } }
+    // 첫 화면을 다시(사이트가 잠깐 답을 못 해 못 올린 날만). 돌려주는 값은 updateInner와 같다
+    const homeAgain = async () => { const html = await frontPage(today); if (!html) return html === false ? 'later' : 'no'; try { const o = await upsertPage({ slug: HOME[0], title: HOME[1], html }); console.log(`${o.ok ? '✓' : '✗'} 페이지 ${HOME[0]} ${o.link}`); return o.ok ? 'ok' : 'no'; } catch (e) { console.log(`✗ 페이지 ${HOME[0]} ${line1(e)}`); return isShaky(e) ? 'later' : 'no'; } };
     // 첫 화면을 「심층 분석」(고정 페이지 open-notices, 2026-11-10 이름 바꿈)으로: 방문자가 사이트 안을 돌게 한다
     if (openId || !FRONT_LIVE) await wp('settings', { method: 'POST', body: { show_on_front: 'page', page_on_front: openId } }).then((s) => console.log('첫 화면:', s.show_on_front, s.page_on_front)).catch((e) => console.log('첫 화면 설정 못 바꿈:', e.message));
     // 「분양 시세비교」 목록 = 카테고리 템플릿 category-<id>(글 왼쪽, 조감도 오른쪽). 조감도는 위에서 미디어로 올린 views를 쓴다
     // 「심층 분석」·「임대 시세비교」 목록도 같은 방식(오른쪽 카드 — pages.mjs deepList·rentList). 임대는 사이트에서 뺐다(2026-11-03 사용자) — 메뉴에 없고 목록은 비워 둔다
     const lists = [['분양-시세비교', saleList(Object.values(reg), today, res, posts, views)], ['심층-분석', deepList(deeps, Object.values(reg), today, views)], ['임대-시세비교', rentList(Object.values(reg), today, {}, sh)]];
-    for (const [catSlug, html] of lists) {
+    for (const [catSlug, html] of lists) try {
       const [cat] = await wp(`categories?slug=${encodeURIComponent(catSlug)}`);
       if (!cat) continue;
       const slug = `category-${cat.id}`, content = `<!-- wp:template-part {"slug":"header","theme":"twentytwentyfive"} /-->
@@ -197,14 +228,15 @@ ${html}
       const old = await wp(`templates/twentytwentyfive//${slug}?context=edit`).catch(() => null);
       const t = old ? await wp(`templates/twentytwentyfive//${slug}`, { method: 'POST', body: { content } }) : await wp('templates', { method: 'POST', body: { slug, title: `${cat.name} 목록`, content } });
       console.log(`${t?.content?.raw === content ? '✓' : '✗'} 목록 템플릿 ${slug} ${cat.name}`);
-    }
+    } catch (e) { console.log(`✗ 목록 템플릿 ${catSlug} ${line1(e)}`); }
     // 청약 결과(경쟁률·당첨 가점, 2026-11-11 사용자 결정): 바뀐 심층 분석 글을 다시 올린다. 실패해도 매일 작업은 계속
     // 2026-11-17 주인 결정: 결과로 글을 다시 저장하지 않는다(deep.mjs RESULT_REPUBLISH_HOLD) — 결과 자료만 받아 「청약 결과 모음」 페이지에 모은다
     try { await (await import('./deep.mjs')).updateResults(); } catch (e) { console.log('청약 결과 갱신 실패', e.message); }
     // 「청약 결과 모음」: 위에서 받은 그날 결과까지 넣으려고 고정 페이지 목록(위 pages)과 따로 결과를 받은 뒤에 올린다. RESULTS_PAGE_LIVE(미리보기 승인 뒤)가 켜져 있을 때만
     // 새 전국 결과(RESULTS_NATIONWIDE)와 공개한 지역 페이지(HUBS_LIVE)는 zip/live.mjs로 올린 뒤에만 여기서 다시 만든다. 하나가 실패하면 그 페이지만 그대로 두고 계속한다
-    for (const k of [...(RESULTS_NATIONWIDE ? ['results'] : []), ...HUBS_LIVE]) await updateInner(k, today);
+    const missed = await updateAll([...(homeLate ? ['첫 화면'] : []), ...(RESULTS_NATIONWIDE ? ['results'] : []), ...HUBS_LIVE], (k) => (k === '첫 화면' ? homeAgain() : updateInner(k, today)));
     for (const [slug, title, html] of RESULTS_PAGE_LIVE && !RESULTS_NATIONWIDE ? [['results', '청약 결과 모음', resultsPage(await loadResults(), await resultPosts(sched))]] : []) { const o = await upsertPage({ slug, title, html }); console.log(`${o.ok ? '✓' : '✗'} 페이지 ${slug} ${o.link}`); }
-    console.log('캐시 비우기', (await purge()) ? '✓' : '✗'); // 이 사이트는 글을 고쳐도 캐시를 자동으로 안 비운다
+    console.log('캐시 비우기', (await purgeAgain(purge)) ? '✓' : '✗'); // 이 사이트는 글을 고쳐도 캐시를 자동으로 안 비운다
+    if (missed.length) console.log(`갱신하지 못한 페이지: ${missed.join(', ')}`);
   }
 }

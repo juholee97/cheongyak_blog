@@ -523,7 +523,7 @@ export async function produce(today, { upload, extra = {}, site }) {
   assert.ok(out.needs.every(({ no }) => m.media[no]));
   return { ...out, m };
 }
-// 매일 실행(publish.mjs)이 부른다: 청약홈 자료를 다시 받고(5분까지) 본문을 만든다. 어떤 까닭으로든 못 만들면 한 줄을 남기고 null — 지금 공개된 화면을 그대로 둔다
+// 매일 실행(publish.mjs)이 부른다: 청약홈 자료를 다시 받고(5분까지) 본문을 만든다. 어떤 까닭으로든 못 만들면 한 줄을 남기고 null — 지금 공개된 화면을 그대로 둔다. 사이트가 잠깐 답을 못 한 것이면 false(publish.mjs가 쉬었다 다시 부른다, 2026-12-27)
 export async function frontPage(today = kst()) {
   try {
     await onTemplate(FRONT_PAGE.slug, FRONT_TPL);
@@ -531,7 +531,7 @@ export async function frontPage(today = kst()) {
     const o = await produce(today, { upload: true });
     console.log(`새 첫 화면 ${Math.round(o.facts.bytes / 1024)}KB · 접수 ${o.facts.open}건 · 그림 ${o.needs.length}장(새로 올림 ${o.m.uploaded.length}, 못 쓴 것 ${o.m.missing.length}) · 자료 ${o.facts.at}`);
     return block(o.html);
-  } catch (e) { console.log(`새 첫 화면을 만들지 못해 지금 공개된 화면을 그대로 둠: ${String(e.message).split('\n')[0]}`); return null; }
+  } catch (e) { console.log(`새 첫 화면을 만들지 못해 지금 공개된 화면을 그대로 둠: ${String(e.message).split('\n')[0]}`); return isShaky(e) ? false : null; }
 }
 // 공개된 페이지가 새 템플릿을 쓰고 그 템플릿이 지금 코드와 같은가. 아니면 던진다 — 스위치만 켜고 아직 안 올렸거나 되돌린 뒤에 새 본문이 옛 틀에 들어가지 않게
 async function onTemplate(slug, tpl) {
@@ -561,17 +561,30 @@ async function refreshYouth() {
   const { spawnSync } = await import('node:child_process'), r = spawnSync(process.execPath, [join(ROOT, 'zip/youth.mjs'), '--daily'], { cwd: ROOT, encoding: 'utf8', timeout: 300e3, windowsHide: true });
   if (r.status !== 0) console.log(`청년안심주택 자료를 새로 받지 못함: ${`${r.stderr || ''}\n${r.error?.message || ''}`.split('\n').find((l) => /Error|못|ETIMEDOUT/.test(l)) || '까닭 모름'}`);
 }
+// 무순위 페이지의 새 공고문 글자를 받는다(zip/notice_text.mjs --daily, 3분 안). 한 번 실행할 때 한 번만. 신청 지역을 읽지 못한 공고가 매일 기록에 남게 그 출력을 그대로 찍는다. 못 받으면 있는 자료로 만든다(2026-12-27)
+let noticesDone;
+async function refreshNotices() {
+  if (noticesDone) return; noticesDone = true;
+  const { spawnSync } = await import('node:child_process'), r = spawnSync(process.execPath, [join(ROOT, 'zip/notice_text.mjs'), '--daily'], { cwd: ROOT, encoding: 'utf8', timeout: 200e3, windowsHide: true });
+  if (r.stdout?.trim()) console.log(r.stdout.trim());
+  if (r.status !== 0) console.log(`무순위 공고문을 새로 받지 못함: ${`${r.stderr || ''}\n${r.error?.message || ''}`.split('\n').find((l) => /Error|못|ETIMEDOUT/.test(l)) || '까닭 모름'}`);
+}
+// 사이트가 잠깐 답을 못 한 것인가(502·503·504, 끊김, 시간 초과). 글 검사에 걸린 것처럼 다시 해도 같은 오류는 아니다
+export const isShaky = (e) => e?.name === 'TimeoutError' || /^워드프레스 .* HTTP 50[234]( |$)|^fetch failed$|^terminated$/.test(e?.message || '');
 // 매일 실행이 부른다: 이미 새 틀로 공개된 안쪽 페이지를 다시 만들어 올린다. 못 만들면 한 줄을 남기고 지금 공개된 것을 그대로 둔다(던지지 않는다)
+// 돌려주는 값: 'ok' | 'later'(사이트가 잠깐 답을 못 함 — publish.mjs가 쉬었다 다시 부른다) | 'no'
 export async function updateInner(which, today = kst()) {
   try {
     await deps();
     const page = await onTemplate(which === 'results' ? 'results' : (await hubSlugs())[which], INNER_TPL);
-    await refreshOnce(today); if (which === YOUTH) await refreshYouth();
+    await refreshOnce(today); if (which === YOUTH) await refreshYouth(); if (which === 'lotto') await refreshNotices();
     const o = await innerPage(which, today, await published()), body = { title: o.title, content: o.html, excerpt: o.description }, same = (p) => Object.keys(body).every((k) => p[k].raw === body[k]);
     if (which === 'results') { const ids = [...page.content.raw.matchAll(/ id="(r-[^"]+)"/g)].map((m) => m[1]).filter((id) => !o.html.includes(` id="${id}"`)); assert.ok(!ids.length, `없어지는 자리 ${ids.join(', ')}`); }
     if (!same(page)) await wp(`pages/${page.id}`, { method: 'POST', body });
-    console.log(`${same(page) || same(await wp(`pages/${page.id}?context=edit`)) ? '✓' : '✗ 다시 불러온 값이 다름'} 페이지 ${o.slug} ${Math.round(Buffer.byteLength(o.html) / 1024)}KB ${page.link}`);
-  } catch (e) { console.log(`${which === 'results' ? '전국 결과' : `지역(${which})`} 페이지를 다시 만들지 못해 지금 공개된 것을 그대로 둠: ${String(e.message).split('\n')[0]}`); }
+    const ok = same(page) || same(await wp(`pages/${page.id}?context=edit`));
+    console.log(`${ok ? '✓' : '✗ 다시 불러온 값이 다름'} 페이지 ${o.slug} ${Math.round(Buffer.byteLength(o.html) / 1024)}KB ${page.link}`);
+    return ok ? 'ok' : 'no';
+  } catch (e) { console.log(`${which === 'results' ? '전국 결과' : `지역(${which})`} 페이지를 다시 만들지 못해 지금 공개된 것을 그대로 둠: ${String(e.message).split('\n')[0]}`); return isShaky(e) ? 'later' : 'no'; }
 }
 
 /* ---------- 미리보기 ---------- */
@@ -771,6 +784,9 @@ async function selfCheck() {
   const far = madeUp(T, { open: many }); for (const v of Object.values(far.media)) for (const s of v.sizes) s[2] = s[2].replace(SITE, 'https://example.com'); await assert.rejects(buildFront({ today: T, ...far }), /밖에서 받는 그림/);
   const nan = madeUp(T, { open: many }); nan.data.all.at(-1).fresh = NaN; await assert.rejects(buildFront({ today: T, ...nan }));
   assert.deepEqual((await texts()).notes.filter((x) => x.sample), []); // 올리는 이슈 글 파일에 예시가 없다
+  // 쉬었다 다시 할 오류와 아닌 오류
+  assert.deepEqual([new Error('워드프레스 GET pages?slug=a&context=edit HTTP 502 '), new Error('워드프레스 POST pages/1 HTTP 503 x'), new Error('워드프레스 GET pages/1 HTTP 504 '), new TypeError('fetch failed'), new DOMException('The operation was aborted due to timeout', 'TimeoutError')].map(isShaky), Array(5).fill(true));
+  assert.deepEqual([new Error('워드프레스 GET pages/1 HTTP 404 rest_post_invalid_id'), new Error('워드프레스 POST pages/1 HTTP 500 '), new Error('없어지는 자리 r-502'), new Error('쓰지 않는 말: 최근'), new Error('청약홈 자료가 2026-12-20에 받은 것(이틀 넘음)'), new TypeError("Cannot read properties of null (reading 'raw')"), null].map(isShaky), Array(7).fill(false));
   console.log(`front 점검 통과: 평소 ${day.facts.bytes} · 조용한 날 ${quiet.facts.bytes} · 그림 없음 ${bare.facts.bytes} · 해 바뀜 ${jan.facts.bytes} · 공고 없음 ${none.facts.bytes}바이트, CSS ${day.facts.cssBytes}바이트 · 스위치 FRONT_LIVE ${FRONT_LIVE}, RESULTS_NATIONWIDE ${RESULTS_NATIONWIDE}`);
 }
 

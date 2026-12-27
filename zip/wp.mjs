@@ -1,6 +1,7 @@
 // auleezip.com(워드프레스) 글 올리기 — REST API + 애플리케이션 비밀번호
 // .env: WP_URL=https://auleezip.com  WP_USER=관리자아이디  WP_APP_PASSWORD=xxxx xxxx ...  (값은 로그·파일에 남기지 않는다)
 // node zip/wp.mjs --ping                     연결·권한만 확인
+// node zip/wp.mjs --check                    다시 부르기 점검(가짜 fetch, 네트워크·.env 없음)
 // node zip/wp.mjs post.json                  임시글(draft)로 올림 — 같은 slug가 있으면 그 글을 고친다
 // node zip/wp.mjs post.json --at "YYYY-MM-DD HH:MM"   그 시각 예약(future)
 // 즉시 공개(--now)는 zip/publish.mjs가 사용자 승인 뒤에만 쓴다(2026-10-30: 시세 비교·임대 글은 바로, 심층 분석 글만 접수 7일 전 06:00 예약)
@@ -21,14 +22,24 @@ export const loadRetired = async () => JSON.parse(await readFile(join(ROOT, 'dat
 
 export const env = async (k) => process.env[k] || (await readFile(join(ROOT, '.env'), 'utf8').catch(() => '')).match(new RegExp(`^${k}=(.+)$`, 'm'))?.[1]?.trim();
 
-export async function wp(path, { method = 'GET', body } = {}) {
+// 읽기(GET)만 두 번까지 다시 부른다: 사이트가 잠깐 502·503·504를 주거나 연결이 끊길 때(2026-12-27 07:00에 502로 페이지 4개가 갱신되지 않음).
+// 쓰기(POST)는 다시 부르지 않는다 — 답만 못 받고 저장은 됐을 수 있어 글·그림이 두 번 생기고, live.mjs가 90초에 포기하고 되돌린 뒤에 늦은 쓰기가 들어간다
+const AGAIN = [3e3, 10e3], rest = (ms) => new Promise((f) => setTimeout(f, ms));
+export async function wp(path, { method = 'GET', body } = {}, sleep = rest) {
   const [url, user, pass] = [await env('WP_URL'), await env('WP_USER'), await env('WP_APP_PASSWORD')];
   if (!url || !user || !pass) throw new Error('.env에 WP_URL·WP_USER·WP_APP_PASSWORD 필요');
   if (!url.startsWith('https://')) throw new Error('WP_URL은 https:// 로 — http로는 비밀번호가 암호화 없이 오간다');
-  const r = await fetch(`${url.replace(/\/$/, '')}/wp-json/wp/v2/${path}`, {
+  const call = () => fetch(`${url.replace(/\/$/, '')}/wp-json/wp/v2/${path}`, {
     method, headers: { Authorization: 'Basic ' + Buffer.from(`${user}:${pass}`).toString('base64'), 'Content-Type': 'application/json' },
     body: body && JSON.stringify(body),
   });
+  let r;
+  for (const ms of method === 'GET' ? AGAIN : []) {
+    r = await call().catch(() => null);
+    if (r && ![502, 503, 504].includes(r.status)) break;
+    r = null; await sleep(ms);
+  }
+  r ||= await call();
   const j = await r.json().catch(() => null);
   if (!r.ok) throw new Error(`워드프레스 ${method} ${path} HTTP ${r.status} ${j?.code || ''}`);
   return j;
@@ -147,8 +158,31 @@ export async function upsertPage({ slug, title, html }) {
   return { id: res.id, link: back.link, ok };
 }
 
+async function selfCheck() {
+  const assert = (await import('node:assert/strict')).default, was = globalThis.fetch;
+  Object.assign(process.env, { WP_URL: 'https://example.test/', WP_USER: 'u', WP_APP_PASSWORD: 'p' }); // env()는 환경 변수가 있으면 .env를 읽지 않는다
+  // 차례로 줄 답: 숫자 = 그 HTTP 응답, 글자 = fetch가 던지는 오류. 돌려주는 것: 결과나 오류 문장, 부른 횟수, 쉰 시간
+  const run = async (list, opt) => {
+    const rests = []; let n = 0;
+    globalThis.fetch = async (u, o) => { assert.ok(u === 'https://example.test/wp-json/wp/v2/pages/1' && o.method === (opt?.method || 'GET')); const v = list[n++]; if (typeof v === 'string') throw new TypeError(v); return new Response(v === 502 ? '<html>Bad Gateway</html>' : JSON.stringify(v === 200 ? { id: 1 } : { code: 'no' }), { status: v }); };
+    return [await wp('pages/1', opt, async (ms) => { rests.push(ms); }).catch((e) => e.message), n, rests];
+  }, POST = { method: 'POST', body: { a: 1 } };
+  try {
+    assert.deepEqual(await run([200]), [{ id: 1 }, 1, []]);
+    for (const v of [502, 503, 504, 'fetch failed']) assert.deepEqual(await run([v, 200]), [{ id: 1 }, 2, [3e3]]);
+    assert.deepEqual(await run([502, 'fetch failed', 200]), [{ id: 1 }, 3, [3e3, 10e3]]);
+    assert.deepEqual([await run([502, 502, 502, 200]), await run([502, 502, 'fetch failed', 200])], [['워드프레스 GET pages/1 HTTP 502 ', 3, [3e3, 10e3]], ['fetch failed', 3, [3e3, 10e3]]]);
+    for (const v of [400, 401, 404, 429, 500]) assert.deepEqual(await run([v, 200]), [`워드프레스 GET pages/1 HTTP ${v} no`, 1, []]); // 다른 오류는 바로(live.mjs가 「HTTP 404」를 찾는다)
+    assert.deepEqual(await run([502, 404, 200]), ['워드프레스 GET pages/1 HTTP 404 no', 2, [3e3]]);
+    for (const v of [502, 503, 504]) assert.deepEqual((await run([v, 200], POST)).slice(1), [1, []]); // 쓰기는 한 번만
+    assert.deepEqual([await run(['fetch failed', 200], POST), await run([200], POST), await run([502, 200], { method: 'DELETE' })], [['fetch failed', 1, []], [{ id: 1 }, 1, []], ['워드프레스 DELETE pages/1 HTTP 502 ', 1, []]]);
+  } finally { globalThis.fetch = was; }
+  console.log('wp 점검 통과');
+}
+
 if (process.argv[1]?.endsWith('wp.mjs')) {
-  if (process.argv.includes('--ping')) {
+  if (process.argv.includes('--check')) await selfCheck();
+  else if (process.argv.includes('--ping')) {
     const me = await wp('users/me?context=edit');
     console.log(`연결됨: ${me.name} (${(me.roles || []).join(',')})`);
   } else {
