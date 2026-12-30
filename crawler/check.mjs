@@ -144,11 +144,35 @@ assert.deepEqual(shItem.phases, [{ k: 'p1', date: '2026-10-26', end: '2026-11-02
 assert.deepEqual(toShItem({ seq: '2', date: '2026-10-02', title: '2026년 하반기 신혼 매입임대주택 입주자 모집공고' }, '<p>등록일 : 2026-10-02 서류 제출일 2026.10.19 ~ 2026.10.20 이전글</p>').phases, []); // 접수일 없으면 비움
 
 // LH·SH 정정·중복 정리(merge.mjs): 정정공고가 원본을 대체, 같은 접수일 글은 최신 하나, 접수일이 다른 회차와 청약홈 글은 그대로
-const { mergeNotices } = await import('./merge.mjs');
+const { mergeNotices, carryYouthResults } = await import('./merge.mjs');
 const mi = (id, name, nd, d) => ({ id, name, region: '경남', noticeDate: nd, phases: [{ k: 'p1', date: d }] });
 const merged = mergeNotices([mi('lh-1', '의령 행복주택 모집', '2026-10-15', '2026-10-28'), mi('lh-2', '[정정공고]의령 행복주택 모집', '2026-10-20', '2026-10-30'), mi('sh-5', '옥류서원 모집', '2026-10-07', '2026-10-02'), mi('sh-6', '옥류서원 모집', '2026-10-28', '2026-10-28'), mi('123-1', '무순위 A', '2026-10-22', '2026-10-26'), mi('123-9', '무순위 A', '2026-10-22', '2026-10-26')]);
 assert.deepEqual(merged.map((x) => x.id).sort(), ['123-1', '123-9', 'lh-2', 'sh-5', 'sh-6']);
 assert.equal(merged.find((x) => x.id === 'lh-2').name, '의령 행복주택 모집');
+
+// 2026년 3차 서울시 청년안심주택. 두 기관의 같은 공고가 두 번 실리거나 서류 제출이 당첨일로 잡히지 않도록 한다.
+const dualDates = '■ 청약접수일 - 인터넷접수 : 2027.01.25.(월) 10:00 ~ 2027.01.27.(수) 17:00 ■ 서류심사대상자 발표 : 2027.02.04.(목) ■ 심사대상자 서류제출기간 : 2027.02.10.(수) ~ 2027.02.12.(금) ■ 당첨자발표 : 2027.05.21.(금) 예정 ■ 계약기간 : 2027.06.01. ~ 2027.06.02.';
+const shThird = toShItem({ seq: '315784', date: '2026-12-28', title: '2026년 3차 청년안심주택(공공임대) 입주자 모집공고' }, dualDates);
+const seoulThird = toYouthItem({ boardId: 6946, optn1: '2026-12-28', optn2: '1', nttSj: '[공공임대] 2026년 3차 청년안심주택 모집공고', content: dualDates.replace(' - 인터넷접수', '') });
+assert.deepEqual(shThird.phases, [{ k: 'p1', date: '2027-01-25', end: '2027-01-27' }, { k: 'win', date: '2027-05-21' }]);
+assert.deepEqual(seoulThird.phases, shThird.phases);
+for (const label of ['서류심사대상자 발표', '서류 전형 합격자 발표일', '서류제출 대상자 발표']) {
+  const pre = '청약접수일 2027.01.25. ■ ' + label + ' 2027.02.04. ■ 당첨자 발표일 미정 ■ 계약기간 2027.06.01.';
+  const item = toShItem({ seq: '3', date: '2026-12-28', title: '공공임대' }, pre);
+  assert.deepEqual(item.phases, [{ k: 'p1', date: '2027-01-25' }]);
+}
+assert.deepEqual(mergeNotices([shThird, seoulThird]), [seoulThird]);
+assert.deepEqual(mergeNotices([shThird]), [shThird]);
+assert.deepEqual(mergeNotices([seoulThird]), [seoulThird]);
+for (const alt of [
+  { name: shThird.name.replace('3차', '4차') }, { name: shThird.name.replace('공공임대', '민간임대') },
+  { name: shThird.name + ' 추가모집' }, { noticeDate: '2026-12-29' },
+  { phases: [{ k: 'p1', date: '2027-01-25', end: '2027-01-28' }] },
+]) assert.equal(mergeNotices([seoulThird, { ...shThird, ...alt }]).length, 2);
+const may = { noticeFrom: '2027-01-01', from: '2027-04-01', to: '2027-07-31' };
+assert.deepEqual(carryYouthResults([], [seoulThird], may), [seoulThird]);
+assert.deepEqual(carryYouthResults([shThird], [seoulThird], may), []);
+assert.deepEqual(carryYouthResults([], [seoulThird], { ...may, from: '2027-06-01' }), []);
 
 // 계산기용 공고 정보(notices.json): 상세·주택형 가짜 행 → 한 줄, 그리고 지난 배포본 위에 쌓기
 const { noticeOf, stackNotices } = await import('./fetch.mjs');

@@ -1,6 +1,7 @@
 // 서울주택도시개발공사(SH) 입주자 모집공고(i-sh.co.kr 「주택임대 > 공고 및 공지」) → schedule.json 항목 (2026-10-28).
 // 공식 API가 없다(공공데이터포털에 SH 공고 API 0건 — 파일 자료뿐): 게시판 목록(robots.txt가 허용하는 /main 경로)을 읽고, 모집공고 글 본문에서 접수 일정을 뽑는다.
 // 호출은 zip/guard.mjs의 'sh'로 센다(하루 쪽 수·글 수 한도). 사이트에 부담 주지 않게 요청 사이에 쉰다.
+import { pathToFileURL } from 'node:url';
 import { useApi } from '../zip/guard.mjs';
 const BASE = 'https://www.i-sh.co.kr/main/lay2/program/S1T294C297/www/brd/m_241';
 const UA = { 'user-agent': 'Mozilla/5.0 (compatible; cheongyak-calendar; +https://aulee.tistory.com)' };
@@ -50,7 +51,9 @@ const head = (words) => new RegExp(`(?:${words.map(lab).join('|')})${BS}s*[:：]
 const LINES = [
   ['p1', head(['서류접수'])], // 표로 된 첨부(OCR)에서 「서류접수 26.10.02 ~26.10.03」 — 「모집일정」 줄보다 먼저 본다
   ['p1', head(['모집신청일', '신청접수기간', '접수기간', '청약접수기간', '청약접수일', '신청기간', '접수일정', '모집일정'])],
-  ['win', head(['당첨자발표', '대상자발표', '합격자발표', '발표일'])],
+  // 정규식의 첫 일치가 더 이른 서류심사 대상자 발표일일 수 있다. 최종 발표를 먼저 찾는다.
+  ['win', head(['당첨자발표', '최종합격자발표'])],
+  ['win', head(['대상자발표', '합격자발표', '발표일'])],
 ];
 
 // 글(또는 첨부 이미지를 읽은) 텍스트 → 단계 목록. 접수일을 못 읽으면 빈 목록(발표일만 남기지 않는다)
@@ -58,10 +61,20 @@ export function phasesOf(t, year) {
   const phases = [];
   for (const [k, re] of LINES) {
     if (phases.some((p) => p.k === k)) continue;
-    const m = re.exec(t);
-    if (!m) continue;
-    const [date, end] = dates(t.slice(m.index + m[0].length, m.index + m[0].length + 90), year);
-    if (date) phases.push(end && end > date ? { k, date, end } : { k, date });
+    for (const m of t.matchAll(new RegExp(re, 'g'))) {
+      // 최종일이 미정인 공고에서도 서류심사 발표를 당첨으로 대체하지 않는다.
+      const prefix = t.slice(Math.max(0, m.index - 28), m.index).replace(/\s+/g, '');
+      if (k === 'win' && /서류(?:심사|전형|제출|검토)?(?:대상자|합격자)?$/.test(prefix)) continue;
+      const tail = t.slice(m.index + m[0].length, m.index + m[0].length + 90);
+      // 다음 단계의 날짜가 앞 단계의 시작일 또는 마감일로 붙지 않도록 한다.
+      const segment = k === 'win' ? tail.split(/[■□▶▷●◆]|서류\s*제출|계약\s*체결|계약\s*기간/)[0]
+        : tail.split(/서류\s*(?:심사|전형|제출)\s*대상자|(?:당첨자|합격자|대상자)\s*발표/)[0];
+      const [date, end] = dates(segment, year);
+      if (!date) continue;
+      const range = k !== 'win' || /[~∼～]|부터/.test(segment);
+      phases.push(range && end && end > date ? { k, date, end } : { k, date });
+      break;
+    }
   }
   if (!phases.some((p) => p.k === 'p1')) phases.length = 0;
   return phases;
@@ -121,7 +134,7 @@ if (process.argv.includes('--check')) {
   const it = toShItem({ seq: '1', date: '2026-10-28', title: '[NEW][토지임대부 사회주택] 옥류서원 입주자 모집 공고문' }, '<p>모집호수: 총 2호 - 사회주택 소재지: 서울시 종로구 옥인동 47-334 외 2필지 - 신청접수기간: 모집공고일 이후 상시 접수 (모집신청일: 2026년 10월 28일(수) ~ 2026년 11월 3일(화))</p>');
   assert.equal(it.kind, '사회주택'); assert.equal(it.units, 2); assert.equal(it.district, '종로구'); assert.equal(it.phases[0].date, '2026-10-28'); assert.equal(it.phases[0].end, '2026-11-03');
   console.log('sh 점검 통과');
-} else if (process.argv[1]?.endsWith('sh.mjs')) {
+} else if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const from = new Date(Date.now() - 45 * 864e5).toISOString().slice(0, 10);
   const items = await fetchSH(from);
   for (const i of items) console.log(`${i.noticeDate} ${i.kind.padEnd(5)} ${i.district || '-'} ${i.units ?? '-'}호 ${i.phases.map((p) => `${p.k}:${p.date}${p.end ? '~' + p.end.slice(5) : ''}`).join(' ') || '(일정 못 읽음)'} | ${i.name.slice(0, 50)}`);

@@ -2,13 +2,40 @@
 // 규칙: 이름에서 정정 표시·날짜 괄호를 뺀 것이 같고 같은 출처(lh-·sh-)이면 같은 공고 후보.
 //  1) 정정공고가 있으면 그보다 먼저 올라온 같은 이름 글은 낡은 것이라 뺀다(정정이 일정을 바꿨을 수 있다)
 //  2) 남은 글 중 첫 접수일이 같은 것끼리는 가장 최근에 올라온 글 하나만 둔다. 접수일이 다른 글은 다른 회차라 그대로 둔다(예: 사회주택 1·2·3차 모집)
-// 표시 이름에서는 「[정정공고]」를 뺀다. 청약홈·서울시 청년안심주택 글은 건드리지 않는다.
+// 표시 이름에서는 「[정정공고]」를 뺀다. 청약홈은 건드리지 않는다. 두 기관에 실린 동일 회차 청년안심주택 공공임대는 아래에서 한 번 더 대조한다.
 const SRC = /^(lh|sh)-/;
 const CORR = /\[?\s*정정\s*공고\s*\]?|\(\s*정정\s*\)/g;
 const DATE_PAREN = /\([^)]*\d{4}\s*\.\s*\d{1,2}\s*\.\s*\d{1,2}[^)]*\)/g;
 export const clean = (name) => name.replace(CORR, ' ').replace(/\s+/g, ' ').trim();
 const keyOf = (it) => `${it.id.split('-')[0]}|${it.region}|${clean(it.name).replace(DATE_PAREN, '').replace(/\s+/g, '')}`;
 const first = (it) => (it.phases || []).filter((p) => ['sp', 'p1', 'p2'].includes(p.k) && p.date).map((p) => p.date).sort()[0] || '';
+
+// 서울시와 SH가 각각 올리는 공공임대 본공고만 대상이다. 단지별 민간·예비·추가모집은 제외한다.
+function youthRound(it) {
+  if (it.region !== '서울' || !/^(?:sh|youth)-\d+$/.test(it.id)) return '';
+  const name = clean(it.name).replace(DATE_PAREN, '').replace(/\s+/g, '');
+  const m = /^(20\d\d)년제?(\d+)차청년안심주택\(공공임대\)(?:입주자)?(?:모집공고)?$/.exec(name);
+  return m ? m[1] + '-' + m[2] : '';
+}
+
+function youthKey(it) {
+  const round = youthRound(it);
+  const receipts = (it.phases || []).filter((p) => p.k === 'p1');
+  if (!round || !it.noticeDate || receipts.length !== 1 || !receipts[0].date) return '';
+  const { date, end } = receipts[0];
+  return [round, it.noticeDate, date, end || date].join('|');
+}
+
+// 모집공고 검색 기간(90일)이 먼저 끝나더라도 아직 달력 범위에 있는 최종 발표는 이어 둔다.
+// 새로 읽은 동일 회차가 있으면 그 일정이 우선한다. 전날 배포에 있던 서울시 원문만 쓴다.
+export function carryYouthResults(items, previous, { noticeFrom, from, to }) {
+  const fresh = new Set(items.map(youthRound).filter(Boolean));
+  const ids = new Set(items.map((it) => it.id));
+  return previous.filter((it) => {
+    if (!it.id.startsWith('youth-') || !youthKey(it) || ids.has(it.id) || fresh.has(youthRound(it))) return false;
+    return it.noticeDate < noticeFrom && it.phases.some((p) => p.k === 'win' && p.date >= from && p.date <= to);
+  });
+}
 
 export function mergeNotices(items) {
   const groups = new Map(), out = [];
@@ -27,7 +54,10 @@ export function mergeNotices(items) {
       out.push({ ...ys[0], name: clean(ys[0].name) });
     }
   }
-  return out;
+  // 같은 공고일·연도·회차·접수 기간일 때만 서울시 항목을 남긴다. 한쪽 수집 실패 시 단독 항목은 보존한다.
+  const rounds = new Set(out.filter((it) => it.id.startsWith('youth-') &&
+    it.phases?.some((p) => p.k === 'win' && p.date && !p.end)).map(youthKey).filter(Boolean));
+  return out.filter((it) => !it.id.startsWith('sh-') || !rounds.has(youthKey(it)));
 }
 
 if (process.argv.includes('--check')) {

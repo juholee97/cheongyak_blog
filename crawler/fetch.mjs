@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { fetchYouth } from './youth.mjs';
 import { fetchLH } from './lh.mjs';
 import { fetchSH } from './sh.mjs';
-import { mergeNotices } from './merge.mjs';
+import { mergeNotices, carryYouthResults } from './merge.mjs';
 import { typeOf } from './supply.mjs';
 
 const BASE = 'https://api.odcloud.kr/api/ApplyhomeInfoDetailSvc/v1/';
@@ -185,7 +185,8 @@ async function main() {
   const prev = await fetch(PREV_URL).then((r) => (r.ok ? r.json() : { items: [] })).catch(() => ({ items: [] }));
   // 지난 배포본에도 없으면 저장소의 마지막 정상본(crawler/fallback-schedule.json, 2026-10-26 07:51 수집)에서
   const seed = JSON.parse(await readFile(new URL('./fallback-schedule.json', import.meta.url), 'utf8').catch(() => '{"items":[]}'));
-  const seen = new Set((prev.items || []).map((it) => it.id));
+  const lastPublished = prev.items || [];
+  const seen = new Set(lastPublished.map((it) => it.id));
   prev.items = [...(prev.items || []), ...(seed.items || []).filter((it) => !seen.has(it.id))];
   const keepPrev = (label, test) => {
     const old = (prev.items || []).filter((it) => test(it) && it.phases?.some((p) => (p.end || p.date) >= from && p.date <= to)); // 기간이 범위에 걸치면 남긴다(LH는 시작일이 범위 앞이어도 마감이 범위 안일 수 있다)
@@ -268,6 +269,7 @@ async function main() {
   }
   if (!items.size) throw new Error('수집 결과 0건 — 빈 달력을 배포하지 않도록 중단합니다.');
 
+  for (const it of carryYouthResults([...items.values()], lastPublished, { noticeFrom, from, to })) items.set(it.id, it);
   const t = now.toISOString().slice(0, 19);
   const merged = mergeNotices([...items.values()]); // LH·SH 정정공고·중복 글 정리(crawler/merge.mjs)
   console.log(`중복·정정 정리: ${items.size}건 → ${merged.length}건`);
