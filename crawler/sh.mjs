@@ -2,6 +2,7 @@
 // 공식 API가 없다(공공데이터포털에 SH 공고 API 0건 — 파일 자료뿐): 게시판 목록(robots.txt가 허용하는 /main 경로)을 읽고, 모집공고 글 본문에서 접수 일정을 뽑는다.
 // 호출은 zip/guard.mjs의 'sh'로 센다(하루 쪽 수·글 수 한도). 사이트에 부담 주지 않게 요청 사이에 쉰다.
 import { pathToFileURL } from 'node:url';
+import { reviewSH } from './sh_review.mjs';
 import { useApi } from '../zip/guard.mjs';
 const BASE = 'https://www.i-sh.co.kr/main/lay2/program/S1T294C297/www/brd/m_241';
 const UA = { 'user-agent': 'Mozilla/5.0 (compatible; cheongyak-calendar; +https://aulee.tistory.com)' };
@@ -11,7 +12,7 @@ export const clean = (h) => String(h || '').replace(/<script[\s\S]*?<\/script>/g
   .replace(/&nbsp;/g, ' ').replace(/&middot;/g, '·').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/\s+/g, ' ');
 
 // 모집공고 글만: 「입주자 모집공고」·「모집 공고」. 당첨자 발표·사전점검·계약 안내·입주 안내·정정·변경은 뺀다
-export const isRecruit = (title) => /모집\s*공고|입주자\s*모집/.test(title) && !/당첨자|예비입주자\s*발표|사전점검|계약\s*안내|입주\s*안내|입주안내|정정|변경|취소|연기|결과|발표|서류\s*심사|심사\s*서류|서류\s*제출|제출\s*안내|임대상가|기숙사|돌보미|사무지원|채용|직원|기간제|인턴/.test(title); // 집이 아닌 사람 모집(2026-11-11: 희망돌보미 사무지원 공고가 달력·주간 글에 들어감)
+export const isRecruit = (title) => /모집\s*공고|입주자\s*모집/.test(title) && !/당첨자|예비입주자\s*발표|사전점검|계약\s*안내|입주\s*안내|입주안내|정정|변경|취소|연기|결과|발표|서류\s*심사|심사\s*서류|서류\s*제출|제출\s*안내|임대상가|기숙사|돌보미|사무지원|채용|직원|기간제|인턴|매력일자리.*참여자\s*모집/.test(title); // 집이 아닌 사람 모집(2026-11-11: 희망돌보미 사무지원 공고가 달력·주간 글에 들어감)
 
 // 제목 → 종류
 export function kindOf(title) {
@@ -88,11 +89,11 @@ export function toShItem(row, body) {
   const addr = /(?:소재지|위치|사업지)\s*[:：]\s*([^-■·]{4,60})/.exec(t)?.[1]?.trim() || null;
   const units = +((/(?:모집\s*(?:호수|세대)|공급\s*호수)\s*[:：]?\s*(?:총\s*)?(\d{1,5})\s*(?:호|세대)/.exec(t) || /총\s*(\d{1,5})\s*(?:호|세대)/.exec(t) || [])[1]) || null;
   const gu = /([가-힣]{1,4}구)\s*(?:신혼|도전숙|은빛|청년|주택|\()/.exec(row.title)?.[1] || /서울(?:특별)?시\s*([가-힣]+구)/.exec(addr || t)?.[1] || null; // 제목의 「노원구 도전숙」이 먼저, 없으면 본문 소재지
-  return {
+  return reviewSH({
     id: `sh-${row.seq}`, name, source: 'sh', region: '서울', district: gu, kind: kindOf(row.title), units, pricePerPyeong: null, address: addr,
     noticeDate: /^\d{4}-\d\d-\d\d$/.test(row.date) ? row.date : null,
     applyhomeUrl: `${BASE}/view.do?seq=${row.seq}`, homepageUrl: 'https://www.i-sh.co.kr', phases,
-  };
+  }, body, t);
 }
 
 // 공고일이 noticeFrom 이후인 모집공고만(최근 쪽부터), 목록은 최대 maxPages쪽

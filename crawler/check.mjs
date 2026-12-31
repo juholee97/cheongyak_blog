@@ -200,4 +200,33 @@ const fb = JSON.parse(await (await import('node:fs/promises')).readFile(new URL(
 assert.equal(fb.schema, 1);
 assert.ok(Object.keys(fb.n).length > 0 && Object.values(fb.n).every((v) => Array.isArray(v.types) && v.name));
 
+// SH 공고문 표에서 자체심사·서류제출·예비자 자격 만료를 접수나 발표로 읽지 않는다.
+{
+  const { fillSH, carrySH, insideSH } = await import('./sh_review.mjs');
+  assert.equal(isRecruit('2027년 매력일자리(홈코디 주거상담가 인큐베이팅) 신규 참여자 모집공고'), false);
+  const row = { seq: '315160', title: '제9차 장기전세주택2(미리내집) 입주자 모집 공고', date: '2026-12-21' };
+  const interval = '2027. 1. 4.(월) 10:00 ~ 2027. 1. 6.(수) 17:00';
+  const text = row.title + ' [인터넷 청약]' + interval + ' [방문 청약]' + interval +
+    ' ■서류심사 대상자 발표: 2027.2.15.(월) ■서류제출기간: 2027.2.22.(월) ■당첨자 발표: 2027. 5. 31.(월)';
+  const mini = toShItem(row, text);
+  const stale = { phases: [{ k: 'p1', date: '2027-01-04', end: '2027-02-22' }] };
+  assert.deepEqual(fillSH(mini, stale).phases,
+    [{ k: 'p1', date: '2027-01-04', end: '2027-01-06' }, { k: 'win', date: '2027-05-31' }]);
+  assert.deepEqual(fillSH({ ...mini, phases: [] }, stale).phases, []);
+  assert.deepEqual(fillSH({ id: 'sh-1', phases: [] }, stale).phases, stale.phases);
+  assert.equal(insideSH(mini, '2027-02-01', '2027-04-30'), true);
+  assert.deepEqual(carrySH([], [mini], '2027-04-01'), [mini]);
+  assert.deepEqual(carrySH([mini], [mini], '2027-04-01'), []);
+  assert.deepEqual(carrySH([], [mini], '2027-06-01'), []);
+  assert.deepEqual(carrySH([], [{ ...mini, ...stale }], '2027-04-01'), []);
+  const file = { brdId: 'GS0401', seq: '315678', fileSeq: '1', fileTp: 'A', fileSize: '570775',
+    oriFileNm: '[유니버설하우징 협동조합]SH특화형 매입임대주택(청년) 입주자 모집 공고문_20261229.pdf' };
+  const title = '특화형 매입임대주택 입주자 모집 공고(운영기관 : 유니버설하우징협동조합)';
+  const pdf = toShItem({ seq: file.seq, title, date: '2026-12-29' },
+    '<script>initParam.downList = ' + JSON.stringify([file]) + ';</script>' + title);
+  assert.deepEqual(fillSH(pdf, stale).phases, [{ k: 'p1', date: '2026-12-29', end: '2027-01-04' }]);
+  assert.equal(insideSH(pdf, '2027-01-01', '2027-04-30'), true);
+  assert.equal(insideSH(pdf, '2027-02-01', '2027-05-31'), false);
+}
+
 console.log('crawler check OK');

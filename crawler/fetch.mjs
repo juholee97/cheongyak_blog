@@ -5,7 +5,8 @@ import { dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { fetchYouth } from './youth.mjs';
 import { fetchLH } from './lh.mjs';
-import { fetchSH } from './sh.mjs';
+import { fillSH, carrySH, insideSH } from './sh_review.mjs';
+import { fetchSH, isRecruit } from './sh.mjs';
 import { mergeNotices, carryYouthResults } from './merge.mjs';
 import { typeOf } from './supply.mjs';
 
@@ -259,13 +260,15 @@ async function main() {
     const sh = await fetchSH(noticeFrom);
     // 본문에 일정이 없는 글은 첨부 이미지를 읽어 둔 값(crawler/sh_attach.json — 로컬에서 OCR로 만든다)으로 채운다
     const att = JSON.parse(await readFile(new URL('./sh_attach.json', import.meta.url), 'utf8').catch(() => '{}'));
-    for (const it of sh) if (!it.phases.length && att[it.id]?.phases?.length) it.phases = att[it.id].phases;
+    const resolved = sh.map(it => fillSH(it, att[it.id]));
+    const carried = carrySH(resolved, lastPublished, from);
     let kept = 0;
-    for (const it of sh) if (it.phases.some((p) => p.date >= from && p.date <= to)) { items.set(it.id, it); kept++; }
-    console.log(`SH 공고: ${sh.length}건 중 ${kept}건${sh.some((i) => !i.phases.length) ? ` (일정 못 읽음 ${sh.filter((i) => !i.phases.length).length}건 — 첨부파일에만 일정이 있는 글)` : ''}`);
+    for (const it of [...resolved, ...carried]) if (insideSH(it, from, to)) { items.set(it.id, it); kept++; }
+    console.log(`SH 공고: 수집 ${sh.length}건 + 발표 유지 ${carried.length}건 중 ${kept}건${resolved.some((i) => !i.phases.length) ? ` (일정 못 읽음 ${resolved.filter((i) => !i.phases.length).length}건 — 첨부파일에만 일정이 있는 글)` : ''}`);
   } catch (e) {
     console.warn(`SH 공고 수집 실패: ${e.message}`);
-    keepPrev('SH 공고', (it) => it.source === 'sh');
+    keepPrev('SH 공고', (it) => it.source === 'sh' && isRecruit(it.name));
+    for (const it of carrySH([], lastPublished, from)) items.set(it.id, it);
   }
   if (!items.size) throw new Error('수집 결과 0건 — 빈 달력을 배포하지 않도록 중단합니다.');
 
