@@ -43,13 +43,20 @@ export function toYouthItem(row) {
     if (date) phases.push(end && end > date ? { k, date, end } : { k, date });
   }
   phases.sort((a, b) => ['p1', 'win', 'con'].indexOf(a.k) - ['p1', 'win', 'con'].indexOf(b.k));
-  const title = String(row.nttSj || '').trim();
+  // 일부 민간 제목에 '추모집'이라고 적혔다. 본문 첫 안내와 공급호수에서 추가모집을 확인한 경우만 보완한다.
+  const rawTitle = String(row.nttSj || '').trim();
+  const lead = t.split('■')[0].replace(/\s/g, '');
+  const verifiedExtra = row.optn2 !== '1' && /^\[민간임대\]/.test(rawTitle) && !/최초/.test(lead)
+    && /입주자추가모집공고/.test(lead) && /■\s*공급\s*호수\s*:[^■]*금회\s*추가\s*모집\s*공공지원\s*민간임대/.test(t);
+  const title = verifiedExtra ? rawTitle.replace(/\s+추\s*모집\s*공고$/, ' 추가모집공고') : rawTitle;
   const pub = /^\[공공/.test(title) || row.optn2 === '1';
   const round = /(최초|추가)모집/.exec(title)?.[1];
   const base = title.replace(/^\[[^\]]*\]\s*/, '').replace(/\s*(입주자\s*)?(최초|추가)?\s*모집\s*공고.*$/, '').trim();
   const address = /주택위치\s*:\s*([^■(]+)/.exec(t)?.[1].trim() || null;
   const gu = /서울(?:특별)?시\s*([가-힣]+구)/.exec(address || t)?.[1];
-  const units = +(/금회\s*(?:추가\s*모집\s*)?공공지원\s*민간임대\s*(\d+)\s*세대/.exec(t) || /중\s*공공지원\s*민간임대\s*(\d+)\s*세대/.exec(t) || [])[1] || null;
+  // '총 ...세대 중 금회 추가공급 ...'의 이번 물량. 단지 총세대수와 예비자 수는 가져오지 않는다.
+  const additional = !pub && /■\s*공급\s*호수\s*:[^■]*금회\s*추가\s*공급\s*공공지원\s*민간임대\s*(\d+)\s*세대(?!\s*중)/.exec(t);
+  const units = +(additional || /금회\s*(?:추가\s*모집\s*)?공공지원\s*민간임대\s*(\d+)\s*세대/.exec(t) || /중\s*공공지원\s*민간임대\s*(\d+)\s*세대/.exec(t) || [])[1] || null;
   const reserve = /■\s*공급\s*호수[^■]*예비자/.test(t); // 세대 수 없이 예비 입주자만 뽑는 추가모집
   return {
     id: `youth-${row.boardId}`,

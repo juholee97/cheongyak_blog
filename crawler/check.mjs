@@ -91,6 +91,28 @@ assert.equal(sh.name, '2026년 2차 청년안심주택 (공공임대)');
 assert.equal(sh.district, null); // 여러 구를 한 공고로
 assert.deepEqual(sh.phases, [{ k: 'p1', date: '2026-08-11', end: '2026-08-13' }, { k: 'win', date: '2026-12-11' }]);
 
+// 12월 31일 서울시 민간 추가모집. 접수는 2027년이며 단지의 총 세대수와 이번 모집분을 분리한다.
+{
+  const supply = (title, line, lead = '입주자 추가모집공고문', more = {}) => toYouthItem({
+    boardId: 6961, optn1: '2026-12-31', optn2: '2', nttSj: '[민간임대] ' + title,
+    content: lead + '<br>■공급호수 : ' + line + '<br>■청약신청 : ‘27. 01. 04. (월) 08:00 ~ 01. 05. (화) 23:00', ...more
+  });
+  const title = '동묘앞역 동대문 영하우스 추가모집공고';
+  const a = supply(title, '총 238세대 중 금회 추가공급 공공지원민간임대 5세대(특별공급 1세대, 일반공급 4세대)');
+  assert.equal(a.units, 5);
+  assert.deepEqual(a.phases, [{ k: 'p1', date: '2027-01-04', end: '2027-01-05' }]);
+  assert.equal(supply('연신내역 루체스테이션 추가모집공고', '총 264세대 중 금회 추가공급 공공지원민간임대 1세대').units, 1);
+  const typo = '강변역 강변 스카이타워 추모집공고', body = '총 174세대 중 금회 추가모집 공공지원민간임대 8세대';
+  const correct = '강변역 강변 스카이타워 (추가모집)';
+  assert.equal(supply(typo, body).name, correct);
+  assert.equal(supply(typo, body).units, 8);
+  assert.notEqual(supply(typo, body, '입주자 최초모집공고문').name, correct);
+  assert.notEqual(supply(typo, '추후 공지').name, correct);
+  assert.equal(supply(title, '총 238세대 중 금회 추가공급 공공지원민간임대 예비자 모집').units, null);
+  assert.equal(supply(title, '금회 추가공급 공공지원민간임대 200세대 중 1세대').units, null);
+  assert.equal(supply(title, '총 238세대 중 금회 추가공급 공공지원민간임대 5세대', '', { optn2: '1' }).units, null);
+}
+
 // LH 임대공고(lh.mjs): 응답 모양에 기대지 않고 PAN_ID 행을 모으고, 마감일을 「접수 마감」(p1)으로
 const { rowsOf, toLhItem, dot, startOf, withStart } = await import('./lh.mjs');
 assert.equal(dot('2026.10.23'), '2026-10-23');
