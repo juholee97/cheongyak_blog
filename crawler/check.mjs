@@ -113,6 +113,22 @@ assert.deepEqual(sh.phases, [{ k: 'p1', date: '2026-08-11', end: '2026-08-13' },
   assert.equal(supply(title, '총 238세대 중 금회 추가공급 공공지원민간임대 5세대', '', { optn2: '1' }).units, null);
 }
 
+// 시작일을 아는 경우에만 기존 달력에서 마감일이 나타난다. 동일 날짜의 시간 범위는 하루 접수다.
+{
+  const test = (line, label = '청약신청') => toYouthItem({
+    boardId: 6955, optn1: '2026-12-31', nttSj: '[민간임대] 화곡역 포르투나블루 추가모집공고',
+    content: '■' + label + ' : ' + line + '<br>■서류심사 대상자 발표 : 27. 01. 06. (수) 11:00'
+  });
+  const a = test('‘27. 01. 01. (금) 00:00 ~ 01. 04. (월) 23:00');
+  assert.equal(a.startKnown, true);
+  assert.deepEqual(a.phases[0], { k: 'p1', date: '2027-01-01', end: '2027-01-04' });
+  assert.equal(test('2027. 01. 25. (월 ) 10:00 ~ 2027. 01. 27. (수 ) 17:00', '청약 접수일').startKnown, true);
+  assert.equal(test('26.12.31.(목)~01.04.(월)').startKnown, true);
+  for (const line of ['27. 01. 04. (월) 10:00 ~ 17:00', '27.01.01.(금)부터', '27.01.01.(금)~01.04.(화)',
+    '27.01.01.(금)~02.30.(화)', '27.01.01.(금) / 01.04.(월)', '27.01.01.(금)~01.04.(월)~01.06.(수)',
+    '27.01.01.(금)~01.01.(금)', '01.01.(목)~01.05.(월)', '26.12.28.(월)~12.30.(수)']) assert.equal(test(line).startKnown, undefined);
+}
+
 // LH 임대공고(lh.mjs): 응답 모양에 기대지 않고 PAN_ID 행을 모으고, 마감일을 「접수 마감」(p1)으로
 const { rowsOf, toLhItem, dot, startOf, withStart } = await import('./lh.mjs');
 assert.equal(dot('2026.10.23'), '2026-10-23');

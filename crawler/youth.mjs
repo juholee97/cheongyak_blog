@@ -22,6 +22,26 @@ export function dates(s, year) {
   return out;
 }
 
+// 서울시 원문에 접수일 양쪽의 날짜와 요일이 명시된 경우에만 달력의 기존 마감 표기를 켠다.
+// '1. 4.(월) 10:00 ~ 17:00'처럼 하루만 받는 공고나 계약일에는 마감 행을 만들지 않는다.
+function confirmedPeriod(line, start, end) {
+  // 2026년 안에 접수가 끝난 공고는 이미 표시한 이력을 그대로 보존한다.
+  if (!start || !end || start >= end || end < '2027-01-01') return false;
+  const pair = line.split(/[~∼～]/);
+  if (pair.length !== 2) return false;
+  return pair.every((part, i) => {
+    const day = i ? end : start;
+    const found = [...part.matchAll(/(?<!\d)(?:(20\d\d|\d\d)\s*\.\s*)?(\d{1,2})\s*\.\s*(\d{1,2})\s*\.\s*\(\s*([일월화수목금토])\s*\)/g)];
+    if (found.length !== 1) return false;
+    const [, year, m, d, dow] = found[0];
+    if (!year && i === 0) return false;
+    const date = new Date(day + 'T00:00:00Z');
+    return Number.isFinite(+date) && date.toISOString().slice(0, 10) === day &&
+      (!year || day.slice(0, 4).endsWith(year)) && +m === date.getUTCMonth() + 1 &&
+      +d === date.getUTCDate() && dow === '일월화수목금토'[date.getUTCDay()];
+  });
+}
+
 // [단계, 본문 줄 머리] — 발표는 SH 공고의 「당첨자발표」가 있으면 그것, 없으면 민간 공고의 「서류심사 대상자 발표」
 const LINES = [
   ['p1', /■\s*(?:청약\s*신청|청약\s*접수일?|신청\s*기간|접수\s*기간)\s*:/],
@@ -35,11 +55,14 @@ export function toYouthItem(row) {
   const sched = t.includes('[공급일정]') ? t.slice(t.indexOf('[공급일정]')) : t; // 앞쪽 안내문의 「청약신청」을 잡지 않게
   const year = +String(row.optn1 || '').slice(0, 4) || new Date().getFullYear();
   const phases = [];
+  let startKnown = false;
   for (const [k, re] of LINES) {
     if (phases.some((p) => p.k === k)) continue;
     const m = re.exec(sched);
     if (!m) continue;
-    const [date, end] = dates(sched.slice(m.index + m[0].length).split('■')[0], year);
+    const line = sched.slice(m.index + m[0].length).split('■')[0];
+    const [date, end] = dates(line, year);
+    if (k === 'p1') startKnown = confirmedPeriod(line, date, end);
     if (date) phases.push(end && end > date ? { k, date, end } : { k, date });
   }
   phases.sort((a, b) => ['p1', 'win', 'con'].indexOf(a.k) - ['p1', 'win', 'con'].indexOf(b.k));
@@ -70,6 +93,7 @@ export function toYouthItem(row) {
     noticeDate: /^\d{4}-\d\d-\d\d$/.test(row.optn1) ? row.optn1 : null,
     applyhomeUrl: `${VIEW}?boardId=${row.boardId}&menuNo=400008`, // 공고 원문(청년안심주택 홈페이지)
     homepageUrl: /청약\s*신청\s*페이지\s*:\s*(https?:\/\/[^\s■]+)/.exec(t)?.[1] || null,
+    ...(startKnown && { startKnown }),
     phases,
   };
 }
