@@ -2,7 +2,7 @@
 // 공식 API가 없다(공공데이터포털에 SH 공고 API 0건 — 파일 자료뿐): 게시판 목록(robots.txt가 허용하는 /main 경로)을 읽고, 모집공고 글 본문에서 접수 일정을 뽑는다.
 // 호출은 zip/guard.mjs의 'sh'로 센다(하루 쪽 수·글 수 한도). 사이트에 부담 주지 않게 요청 사이에 쉰다.
 import { pathToFileURL } from 'node:url';
-import { reviewSH } from './sh_review.mjs';
+import { reviewSH, onlineSHIds } from './sh_review.mjs';
 import { useApi } from '../zip/guard.mjs';
 const BASE = 'https://www.i-sh.co.kr/main/lay2/program/S1T294C297/www/brd/m_241';
 const UA = { 'user-agent': 'Mozilla/5.0 (compatible; cheongyak-calendar; +https://aulee.tistory.com)' };
@@ -57,8 +57,33 @@ const LINES = [
   ['win', head(['대상자발표', '합격자발표', '발표일'])],
 ];
 
+// 인터넷과 방문 일정이 다르면 인터넷 접수 기간을 대표로 쓴다.
+// 표제 바로 뒤에 온 날짜만 읽고 방문·서류심사·계약 날짜는 넘겨받지 않는다.
+function onlinePhases(t, year) {
+  const spans = t.replace(/\s+/g, '').split(/인터넷(?:청약신청|청약접수|접수)[:：]/);
+  if (spans.length !== 2) return null; // 여러 순위나 회차는 하나로 합치지 않는다.
+  const period = spans[1].split(/[■□▶▷○●◆※]|방문|서류|당첨자|계약/)[0];
+  const [start, finish] = period.split(/[~∼～]|부터/);
+  if (!/^20\d\d(?:\.|년)/.test(start) || !/^(?:20\d\d(?:\.|년))?\d{1,2}(?:\.|월)/.test(finish || '')) return null;
+  const [date, end] = dates(period, year);
+  const valid = d => d && Number.isFinite(Date.parse(d)) && new Date(d).toISOString().slice(0, 10) === d;
+  if (!valid(date) || !valid(end) || date > end) return null;
+  // 날짜가 뒤집힌 오기를 내년으로 넘기지 않는다. 연도가 생략된 연말~연초는 허용한다.
+  if (/^20\d\d/.test(finish) ? !end.startsWith(finish.slice(0, 4)) :
+    end.slice(0, 4) !== date.slice(0, 4) && !(date.slice(5, 7) === '12' && end.slice(5, 7) === '01')) return null;
+  const phases = [end > date ? { k: 'p1', date, end } : { k: 'p1', date }];
+  const final = /당첨자(?:및예비(?:입주)?자)?발표(?:일)?[:：](20\d\d(?:\.|년)[\d.월일]+)/.exec(spans[1]);
+  if (final) {
+    const [win] = dates(final[1], year);
+    if (valid(win) && win >= end) phases.push({ k: 'win', date: win });
+  }
+  return phases;
+}
+
 // 글(또는 첨부 이미지를 읽은) 텍스트 → 단계 목록. 접수일을 못 읽으면 빈 목록(발표일만 남기지 않는다)
 export function phasesOf(t, year) {
+  const direct = onlinePhases(t, year);
+  if (direct) return direct;
   const phases = [];
   for (const [k, re] of LINES) {
     if (phases.some((p) => p.k === k)) continue;
@@ -96,29 +121,65 @@ export function toShItem(row, body) {
   }, body, t);
 }
 
-// 공고일이 noticeFrom 이후인 모집공고만(최근 쪽부터), 목록은 최대 maxPages쪽
-export async function fetchSH(noticeFrom, maxPages = 12) {
-  const rows = [];
+function parseList(h) {
+  return [...h.matchAll(/<tr>\s*<td>\d+<\/td>[\s\S]*?getDetailView\('(\d+)'\)[\s\S]*?<\/a>\s*<\/td>[\s\S]*?<td class="num">\s*(\d{4}-\d\d-\d\d)\s*<\/td>/g)]
+    .map((m) => ({ seq: m[1], date: m[2], title: clean(m[0].match(/getDetailView[\s\S]*?<\/a>/)[0]).replace(/^.*?;return false;"?>?/, '').replace(/\bNEW\b/, '').replace(/\s+/g, ' ').trim() }));
+}
+
+async function readSH(path) {
+  useApi('sh');
+  const r = await fetch(BASE + path, { headers: UA, signal: AbortSignal.timeout(20000) });
+  if (!r.ok) throw new Error('SH ' + path + ' HTTP ' + r.status);
+  return r.text();
+}
+
+function detailRow(seq, html) {
+  const title = clean(/<th\s+scope="col"\s+colspan="3"[^>]*>([\s\S]*?)<\/th>/i.exec(html)?.[1]).trim();
+  const date = /등록일\s*:\s*(\d{4}-\d\d-\d\d)/.exec(clean(html))?.[1];
+  if (!title || !date) throw new Error('SH 본문 제목·등록일 확인 불가 ' + seq);
+  return { seq, title, date };
+}
+
+// 달력은 일부 쪽에 장애가 있어도 읽은 원문과 앞선 배포본을 합친다.
+// 첨부 수집은 전체 목록이 필요하므로 종전처럼 장애를 호출자에 알린다.
+export async function collectSH(noticeFrom, { from, maxPages = 12, read = readSH, pause = sleep } = {}) {
+  const rows = new Map(), items = [], errors = [], excluded = new Set();
+  const failed = e => {
+    if (!from) throw e;
+    errors.push(e.message);
+  };
   for (let page = 1; page <= maxPages; page++) {
-    useApi('sh');
-    const r = await fetch(`${BASE}/list.do?page=${page}`, { headers: UA });
-    if (!r.ok) throw new Error(`SH 목록 HTTP ${r.status}`);
-    const h = await r.text();
-    const list = [...h.matchAll(/<tr>\s*<td>\d+<\/td>[\s\S]*?getDetailView\('(\d+)'\)[\s\S]*?<\/a>\s*<\/td>[\s\S]*?<td class="num">\s*(\d{4}-\d\d-\d\d)\s*<\/td>/g)]
-      .map((m) => ({ seq: m[1], date: m[2], title: clean(m[0].match(/getDetailView[\s\S]*?<\/a>/)[0]).replace(/^.*?;return false;"?>?/, '').replace(/\bNEW\b/, '').replace(/\s+/g, ' ').trim() }));
-    rows.push(...list.filter((x) => x.date >= noticeFrom));
-    if (!list.length || list.some((x) => x.date < noticeFrom)) break;
-    await sleep(500);
+    try {
+      const h = await read('/list.do?page=' + page);
+      const list = parseList(h);
+      if (!list.length) throw new Error('SH 목록 ' + page + '쪽 비어 있음');
+      for (const row of list) if (row.date >= noticeFrom) rows.set(row.seq, row);
+      if (list.some(x => x.date < noticeFrom)) break;
+    } catch (e) { failed(e); break; }
+    await pause(500);
   }
-  const out = [];
-  for (const row of rows.filter((x) => isRecruit(x.title))) {
-    useApi('sh');
-    const r = await fetch(`${BASE}/view.do?seq=${row.seq}`, { headers: UA });
-    if (!r.ok) continue;
-    out.push(toShItem(row, await r.text()));
-    await sleep(500);
+
+  // 원문 전체를 확인할 수 없는 경우에만 검증 대상 번호를 보충한다.
+  const verified = new Set(onlineSHIds(noticeFrom, from || noticeFrom));
+  if (from && errors.length) for (const seq of verified) {
+    if (!rows.has(seq)) rows.set(seq, null);
   }
-  return out;
+  for (const [seq, listed] of rows) {
+    if (listed && !isRecruit(listed.title)) { excluded.add('sh-' + seq); continue; }
+    await pause(500);
+    try {
+      const html = await read('/view.do?seq=' + seq);
+      const row = !listed || verified.has(seq) ? detailRow(seq, html) : listed;
+      const item = toShItem(row, html);
+      // 직접 읽었을 때 제목이 취소·정정으로 바뀌면 이전 내용도 사용하지 않는다.
+      items.push(isRecruit(row.title) ? item : { ...item, phases: [] });
+    } catch (e) { failed(e); }
+  }
+  return { items, errors, excluded };
+}
+
+export async function fetchSH(noticeFrom, maxPages = 12) {
+  return (await collectSH(noticeFrom, { maxPages })).items;
 }
 
 if (process.argv.includes('--check')) {

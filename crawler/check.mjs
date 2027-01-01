@@ -267,4 +267,59 @@ assert.ok(Object.keys(fb.n).length > 0 && Object.values(fb.n).every((v) => Array
   assert.equal(insideSH(pdf, '2027-02-01', '2027-05-31'), false);
 }
 
+// SH의 인터넷 접수 3종과 최종 발표. 서류심사·방문 창구·계약 날짜는 섞지 않는다.
+{
+  const { phasesOf, collectSH } = await import('./sh.mjs');
+  const { insideSH, carrySH } = await import('./sh_review.mjs');
+  const cases = [
+    [315686, '2026년 2차 청년 매입임대주택', '2026-12-28', 1, 684929, 700, '총700호(신규공급228호,재공급472호)',
+      '인터넷 청약신청 : 2027.1.18.(월) 10:00~1.20.(수) 17:00 ○서류심사 대상자 발표 : 2027.1.22.(금) ○당첨자 및 예비자 발표 : 2027.5.20.(목) 16:00 예정',
+      '2027-01-18', '2027-01-20', '2027-05-20'],
+    [315491, '2026년 제2차 일반주택형 미리내집', '2026-12-24', 5, 1308753, 86, '86호',
+      '인터넷 접수: 2027.01.20.(수) 10시~2027.01.22.(금) 17시 ■서류심사 대상자 발표: 2027.01.27.(수) ■당첨자 발표: 2027.06.08.(화) 17시',
+      '2027-01-20', '2027-01-22', '2027-06-08'],
+    [315316, '2026년 3차 행복주택', '2026-12-23', 1, 2479611, 486, '재공급 486호(예비입주자 모집 포함)',
+      '인터넷 접수: 2027.1.11.(월) 10:00~1.13.(수) 17:00 ○방문 접수: 2027.1.12.(화)~1.13.(수) 10:00~17:00 ■서류심사 대상자 발표: 2027.1.26.(화) ■당첨자 발표: 2027.05.28.(금) 예정',
+      '2027-01-11', '2027-01-13', '2027-05-28'],
+    [313843, '2026년 제2차 보증금지원형 장기안심주택', '2026-11-25', 1, 623595, 7000, '7,000호',
+      '인터넷 청약접수: 2026.12.14.(월) 10시~2026.12.16.(수) 17시 ■당첨자 발표: 2027.03.18.(목) 14시 이후 ■계약기간: 2028.03.17.',
+      '2026-12-14', '2026-12-16', '2027-03-18'],
+  ];
+  const pages = new Map();
+  for (const [seq, subject, posted, fileSeq, fileSize, units, supply, text, date, end, win] of cases) {
+    const title = subject + ' 입주자 모집공고';
+    const file = { brdId: 'GS0401', fileTp: 'A', seq, fileSeq, fileSize, oriFileNm: subject + ' 공고문.pdf' };
+    const html = '<script>initParam.downList = ' + JSON.stringify([file]) + ';</script>' +
+      '<th scope="col" colspan="3">' + title + '</th>등록일 : ' + posted + ' ■공급호수: ' + supply + ' ■' + text;
+    pages.set('/view.do?seq=' + seq, html);
+    const item = toShItem({ seq, date: posted, title }, html);
+    const plan = [{ k: 'p1', date, end }, { k: 'win', date: win }];
+    assert.deepEqual(phasesOf(text, 2026), plan);
+    assert.deepEqual(item.phases, plan);
+    assert.equal(item.units, units);
+    assert.equal(item.startKnown, true);
+    assert.equal(insideSH(item, '2026-12-01', '2027-03-31'), true);
+    assert.deepEqual(carrySH([], [item], win), [item]);
+    assert.deepEqual(carrySH([], [item], '2027-07-01'), []);
+    if (seq === 315316) assert.match(item.name, /방문 1\/12/);
+  }
+  const one = '인터넷 접수: 2027.1.11.(월) 10:00~1.13.(수) 17:00';
+  assert.deepEqual(phasesOf(one + ' ■서류심사 대상자 발표: 2027.1.26. ■당첨자 발표: 미정 ■계약: 2027.6.9.', 2026),
+    [{ k: 'p1', date: '2027-01-11', end: '2027-01-13' }]);
+  assert.deepEqual(phasesOf('인터넷 접수: 추후 안내 ■서류심사 대상자 발표: 2027.1.26.', 2026), []);
+  assert.deepEqual(phasesOf('인터넷 접수: 2027.1.13.~1.11.', 2026), []);
+  assert.deepEqual(phasesOf('인터넷 접수: 2027.2.29.~3.1.', 2026), []);
+  const read = async path => {
+    if (path === '/list.do?page=1') return '<tr><td>1</td><td><a onclick="getDetailView(\'315686\');return false;">청년 매입임대주택 입주자 모집공고</a></td><td class="num">2026-12-28</td></tr>';
+    if (!pages.has(path)) throw new Error('목록 HTTP 500');
+    return pages.get(path);
+  };
+  const opts = { read, pause: async () => {} };
+  const result = await collectSH('2026-09-02', { ...opts, from: '2026-12-01' });
+  assert.deepEqual(result.errors, ['목록 HTTP 500']);
+  assert.deepEqual(result.items.map(it => it.id).sort(), cases.map(([seq]) => 'sh-' + seq).sort());
+  assert(result.items.every(it => it.phases.length === 2));
+  await assert.rejects(collectSH('2026-09-02', opts), /HTTP 500/);
+}
+
 console.log('crawler check OK');

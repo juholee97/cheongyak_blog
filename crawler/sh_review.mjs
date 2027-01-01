@@ -1,7 +1,7 @@
-// SH m_241 게시판에서 2026-12-31 원문을 대조한 10건만 사용한다.
+// SH m_241 게시판에서 원문과 대조한 공고만 보정한다(2026-12-31, 2027-01-01).
 // https://www.i-sh.co.kr/main/lay2/program/S1T294C297/www/brd/m_241/view.do?seq=<번호>
 // 앞의 5건은 본문에서 시작·마감·최종 발표 각각의 표제와 날짜를 대조한다.
-// 뒤의 5건은 첨부 1번 공고문 1쪽의 '서류접수' 열이다. 표를 가로로 읽은 OCR은
+// 특화형 매입임대 5건은 첨부 1번 공고문 1쪽의 '서류접수' 열이다. 표를 가로로 읽은 OCR은
 // 공고일·자체심사일도 섞는다. 개별 통지에는 날짜를 추정해 넣지 않는다.
 const checked = new Map();
 function register(seq, posted, subject, start, end, win, opt = {}) {
@@ -42,19 +42,57 @@ register(315678, '2026-12-29', '유니버설하우징협동조합', '2026-12-29'
   bytes: 570775, note: '1/4 18:00 마감',
 });
 
+// 2027-01-01 대조. 본문 접수와 최종 발표를 추출하고 PDF 식별값과 함께 재확인한다.
+// 서류심사 대상자 발표(1/22·1/27·1/26)는 당첨자 발표가 아니다.
+register(315686, '2026-12-28', '2026년2차청년매입임대주택', '2027-01-18', '2027-01-20', '2027-05-20', {
+  pdf: [1, 684929], units: 700, supply: '총700호(신규공급228호,재공급472호)',
+  receipt: '인터넷청약신청:2027.1.18.(월)10:00~1.20.(수)17:00',
+  final: '당첨자및예비자발표:2027.5.20.(목)16:00', note: '신규 228호 · 재공급 472호 · 1/20 17시 마감',
+});
+register(315491, '2026-12-24', '2026년제2차일반주택형미리내집', '2027-01-20', '2027-01-22', '2027-06-08', {
+  pdf: [5, 1308753], units: 86, supply: '86호',
+  receipt: '인터넷접수:2027.01.20.(수)10시~2027.01.22.(금)17시',
+  final: '당첨자발표:2027.06.08.(화)17시', note: '1/22 17시 마감',
+});
+register(315316, '2026-12-23', '2026년3차행복주택', '2027-01-11', '2027-01-13', '2027-05-28', {
+  pdf: [1, 2479611], units: 486, supply: '재공급486호(예비입주자모집포함)',
+  receipt: '인터넷접수:2027.1.11.(월)10:00~1.13.(수)17:00',
+  visit: '방문접수:2027.1.12.(화)~1.13.(수)10:00~17:00',
+  final: '당첨자발표:2027.05.28.(금)', note: '재공급·예비 포함 · 인터넷 1/11, 방문 1/12부터 · 17시 마감',
+});
+register(313843, '2026-11-25', '2026년제2차보증금지원형장기안심주택', '2026-12-14', '2026-12-16', '2027-03-18', {
+  pdf: [1, 623595], units: 7000, supply: '7,000호',
+  receipt: '인터넷청약접수:2026.12.14.(월)10시~2026.12.16.(수)17시',
+  final: '당첨자발표:2027.03.18.(목)14시이후', note: '3/18 14시 이후 발표 예정',
+});
+
+// 게시판의 다음 쪽이 열리지 않을 때도 공고번호로 원문을 읽을 수 있다.
+// 접수·발표가 모두 끝난 공고나 수집 기간 밖의 공고를 새로 가져오지 않는다.
+export function onlineSHIds(noticeFrom, from) {
+  return [...checked].filter(([, rule]) => rule.pdf && rule.posted >= noticeFrom && rule.phases.at(-1).date >= from)
+    .map(([id]) => id.slice(3));
+}
+
 const compact = s => s.replace(/\s+/g, '');
 const dot = iso => iso.split('-').map(Number).join('.');
 function matchSource(rule, item, raw, t) {
   if (rule.posted !== item.noticeDate || !compact(item.name).includes(rule.subject)) return false;
   const body = compact(t.split('미리보기').at(-1));
-  if (!body.includes(rule.subject) || /공고취소|모집취소|일정변경공고|접수중단/.test(body)) return false;
-  if (rule.bytes) {
+  if (/공고취소|모집취소|일정변경공고|접수중단/.test(body)) return false;
+  if (!rule.pdf && !body.includes(rule.subject)) return false;
+  if (rule.bytes || rule.pdf) {
     let files;
     try { files = JSON.parse(/initParam\.downList\s*=\s*(\[.*?\]);/s.exec(raw)?.[1]); }
     catch { return false; }
-    const file = '[' + rule.subject + ']SH특화형매입임대주택(청년)입주자모집공고문_' + rule.posted.replaceAll('-', '') + '.pdf';
-    return Array.isArray(files) && files.some(f => f.brdId === 'GS0401' && 'sh-' + f.seq === item.id &&
-      f.fileTp === 'A' && String(f.fileSeq) === '1' && Number(f.fileSize) === rule.bytes && compact(f.oriFileNm || '') === file);
+    const [seq, bytes] = rule.pdf || [1, rule.bytes];
+    const file = Array.isArray(files) && files.find(f => f.brdId === 'GS0401' && 'sh-' + f.seq === item.id &&
+      f.fileTp === 'A' && Number(f.fileSeq) === seq && Number(f.fileSize) === bytes);
+    if (!file) return false;
+    const name = compact(file.oriFileNm || '');
+    if (!rule.pdf) return name === '[' + rule.subject + ']SH특화형매입임대주택(청년)입주자모집공고문_' + rule.posted.replaceAll('-', '') + '.pdf';
+    return name.includes(rule.subject) && /공고문.*\.pdf$/i.test(name) && body.includes('공급호수:' + rule.supply) &&
+      body.includes(rule.receipt) && (!rule.visit || body.includes(rule.visit)) && body.includes(rule.final) &&
+      JSON.stringify(item.phases) === JSON.stringify(rule.phases);
   }
   if (!body.includes(rule.receipt) || (rule.visit && !body.includes(rule.visit))) return false;
   if (!body.includes('당첨자발표:' + dot(rule.phases.at(-1).date) + '.')) return false;
@@ -73,8 +111,9 @@ export function reviewSH(item, raw, text) {
     console.warn('SH 원문 재확인 필요: ' + item.id);
     return { ...item, phases: [] };
   }
-  const name = item.name + (rule.note ? ' [' + rule.note + ']' : '');
-  return { ...item, name, startKnown: true, phases: rule.phases.map(p => ({ ...p })) };
+  const title = rule.pdf ? item.name.replace(/\s*\(20\d\d\.\s*\d{1,2}\.\s*\d{1,2}\.\s*(?:공고)?\)\s*$/, '') : item.name;
+  const name = title + (rule.note ? ' [' + rule.note + ']' : '');
+  return { ...item, name, units: rule.units ?? item.units, startKnown: true, phases: rule.phases.map(p => ({ ...p })) };
 }
 
 export function fillSH(item, cached) {

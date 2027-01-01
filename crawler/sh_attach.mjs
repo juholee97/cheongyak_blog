@@ -68,6 +68,7 @@ export async function readAttach(item) {
     const html = await (await fetch(`${BASE}/view.do?seq=${seq}`, { headers: UA })).text();
     const list = JSON.parse(/initParam\.downList = (\[.*?\]);/s.exec(html)?.[1] || '[]');
     const year = +String(item.noticeDate).slice(0, 4) || new Date().getFullYear();
+    let mainText = '';
     for (const f of pickFiles(list)) {
       const v = await viewerOf(seq, f.fileSeq);
       if (!v?.n) continue;
@@ -79,8 +80,10 @@ export async function readAttach(item) {
         const phases = phasesOf(text, year);
         if (phases.length) { await keepText(item.id, text); return { phases, file: f.oriFileNm }; }
       }
-      await keepText(item.id, text);
+      if (!mainText && text.trim()) mainText = text;
     }
+    // 읽을 수 있는 일정이 없을 때 부록이 앞서 읽은 공고문을 덮지 않게 한다.
+    if (mainText) await keepText(item.id, mainText);
     return { phases: [], file: null };
   } finally { await rm(dir, { recursive: true, force: true }); }
 }
