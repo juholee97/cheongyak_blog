@@ -3,6 +3,7 @@
 // 목록에는 공고 게시일·마감일만 있다. 접수 시작일은 공고마다 「상세정보 조회」(15057999, lhLeaseNoticeDtlInfo1)로 받아 p1을 시작~마감으로 싣고 startKnown을 붙인다(2026-11-11). 못 받으면 예전처럼 마감일만.
 // 공급정보 조회(15056765)는 주택형·임대료뿐이고 일정이 없다(2026-11-11 실측).
 import { useApi, isBudgetError } from '../zip/guard.mjs';
+import { clean as cleanTitle } from './merge.mjs';
 
 const URL_ = 'https://apis.data.go.kr/B552555/lhLeaseNoticeInfo1/lhLeaseNoticeInfo1';
 const DTL_URL = 'https://apis.data.go.kr/B552555/lhLeaseNoticeDtlInfo1/getLeaseNoticeDtlInfo1';
@@ -46,18 +47,65 @@ export function startOf(j, close) {
 }
 export const withStart = (it, start) => (start ? { ...it, startKnown: true, phases: [{ k: 'p1', date: start, ...(start < it.phases[0].date ? { end: it.phases[0].date } : {}) }] } : it);
 
-async function fetchStart(row, key) {
+// 단지별 공급일정의 당첨자 발표(PZWR_ANC_DT)만 대조한다. 서류심사 발표는 쓰지 않는다.
+function exactDay(v) {
+  const m = /^(\d{4})([./-]?)(\d{2})\2(\d{2})$/.exec(String(v ?? '').trim());
+  if (!m) return null;
+  const day = m[1] + '-' + m[3] + '-' + m[4], stamp = Date.parse(day);
+  return Number.isFinite(stamp) && new Date(stamp).toISOString().slice(0, 10) === day ? day : null;
+}
+
+export function withSchedule(it, detail, today, prior) {
+  const close = it.phases[0]?.date;
+  const base = withStart(it, startOf(detail, close));
+  if (!base.startKnown || !exactDay(close)) return base;
+  const rows = [detail].flat().flatMap(x => x?.dsSplScdl || []);
+  const results = new Set(rows.map(r => exactDay(r.PZWR_ANC_DT)));
+  if (results.size !== 1 || results.has(null)) return base;
+  const [win] = results;
+  if (win <= close || (win < today && !prior?.phases?.some(p => p.k === 'win' && p.date === win))) return base;
+  const ends = [];
+  for (const r of rows) {
+    const start = exactDay(r.SBSC_ACP_ST_DT), end = exactDay(r.SBSC_ACP_CLSG_DT);
+    if (!start || !end || start > end) return base;
+    ends.push(end);
+  }
+  if (ends.sort().at(-1) !== close) return base;
+  return { ...base, phases: [...base.phases, { k: 'win', date: win }] };
+}
+
+// 접수가 이미 달력 범위보다 앞선 공고는 상세 API를 다시 부르지 않는다.
+// 지난 공개본에서 대조한 발표를 남기되 목록에 변경이 있으면 가져오지 않는다.
+export function carryLH(fresh, previous, from, noticeFrom) {
+  const byId = new Map(fresh.map(it => [it.id, it]));
+  // 월이 바뀌면 API가 요청한 시작일보다 뒤에서 목록을 잘라 줄 때가 있다.
+  const oldest = fresh.map(it => exactDay(it.noticeDate)).filter(Boolean).sort()[0] || noticeFrom;
+  return previous.filter(it => {
+    if (it.source !== 'lh' || !/^lh-\d+$/.test(it.id) || !it.startKnown || it.phases?.length !== 2) return false;
+    const [p, w] = it.phases, close = exactDay(p.end || p.date);
+    if (p.k !== 'p1' || !close || close >= from || w.k !== 'win' || !exactDay(w.date) || w.date < from) return false;
+    const next = byId.get(it.id);
+    if (!next) return !!exactDay(it.noticeDate) && it.noticeDate < oldest;
+    // 공개본에는 정정 표시를 뺀 제목이 들어간다. 같은 번호·공고일·마감일도 모두 맞아야 한다.
+    return cleanTitle(next.name) === it.name && next.noticeDate === it.noticeDate && next.region === it.region &&
+      next.kind === it.kind && next.applyhomeUrl === it.applyhomeUrl &&
+      next.phases.length === 1 && next.phases[0].k === 'p1' && next.phases[0].date === close && !next.startKnown;
+  });
+}
+
+async function fetchDetail(row, key) {
   useApi('datago');
   const u = new URL(DTL_URL);
   u.searchParams.set('serviceKey', key);
   for (const k of ['SPL_INF_TP_CD', 'CCR_CNNT_SYS_DS_CD', 'PAN_ID', 'UPP_AIS_TP_CD', 'AIS_TP_CD']) u.searchParams.set(k, row[k] ?? '');
   const r = await fetch(u), text = await r.text();
   if (!r.ok || !/^\s*[[{]/.test(text)) throw new Error(`LH 상세정보 HTTP ${r.status}`); // 주소를 넣지 않는다(serviceKey)
-  return startOf(JSON.parse(text), dot(row.CLSG_DT));
+  return JSON.parse(text);
 }
 
 // 공고 게시일 noticeFrom(YYYY-MM-DD) 이후 임대주택(06) 공고 전부. 오류 메시지에 주소를 넣지 않는다(serviceKey가 로그에 남지 않게)
-export async function fetchLH(key, noticeFrom, want = () => false) { // want(it): 접수 시작일을 찾아 줄 공고(달력에 남을 것만 — 호출 수를 줄인다)
+export async function fetchLH(key, noticeFrom, want = () => false, today = '', previous = []) {
+  const old = new Map(previous.filter(it => it.source === 'lh').map(it => [it.id, it]));
   const rows = [];
   for (let page = 1; page <= 20; page++) {
     const u = new URL(URL_);
@@ -77,7 +125,12 @@ export async function fetchLH(key, noticeFrom, want = () => false) { // want(it)
     if (/어린이집|상가|토지/.test(it.kind)) continue; // 집이 아닌 임대(어린이집 등)는 뺀다
     if (!stop && want(it)) {
       asked++;
-      try { const s = await fetchStart(row, key); fails = 0; if (s) got++; it = withStart(it, s); }
+      try {
+        const detail = await fetchDetail(row, key);
+        it = withSchedule(it, detail, today, old.get(it.id));
+        fails = 0;
+        if (it.startKnown) got++;
+      }
       catch (e) { console.warn(`LH 접수 시작일 실패: ${e.message}`); fails++; if (isBudgetError(e) || fails >= 5) { stop = true; console.warn('  ↳ 조회를 멈추고 남은 공고는 마감일만 싣습니다'); } }
       await new Promise((f) => setTimeout(f, 100));
     }

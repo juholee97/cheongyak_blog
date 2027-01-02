@@ -1,6 +1,6 @@
 // fetch.mjs 필드 매핑 자체 점검 (API 키 없이 실행)
 import assert from 'node:assert/strict';
-import { regionOf, ymd, toItem, pricePerPyeong } from './fetch.mjs';
+import { withCheckedDeadline, regionOf, ymd, toItem, pricePerPyeong } from './fetch.mjs';
 
 assert.equal(regionOf('서울'), '서울');
 assert.equal(regionOf('서울특별시'), '서울');
@@ -151,6 +151,24 @@ assert.deepEqual(withStart(lh, '2026-10-30').phases, [{ k: 'p1', date: '2026-10-
 assert.equal(withStart(lh, '2026-10-30').startKnown, true);
 assert.deepEqual(withStart(lh, '2026-11-03').phases, [{ k: 'p1', date: '2026-11-03' }]);
 assert.equal(withStart(lh, null), lh);
+{
+  const { withSchedule, carryLH } = await import('./lh.mjs');
+  const row = { SBSC_ACP_ST_DT: '2026.10.30', SBSC_ACP_CLSG_DT: '2026.11.03', PPR_SBM_OPE_ANC_DT: '2026.11.10', PZWR_ANC_DT: '2027.01.13' };
+  const run = x => withSchedule(lh, [{ dsSplScdl: [row, { ...row, ...x }] }], '2027-01-02');
+  const plus = run({}), base = withStart(lh, '2026-10-30');
+  assert.deepEqual(plus, { ...base, phases: [...base.phases, { k: 'win', date: '2027-01-13' }] });
+  for (const date of ['', '2027.02.29', '2027.01.14', null]) assert.deepEqual(run({ PZWR_ANC_DT: date }), base);
+  assert.deepEqual(run({ SBSC_ACP_CLSG_DT: '2026.11.04' }), base);
+  for (const date of ['2026.11.03', '2026.10.03', '2026.11.10', '2027.02.29', undefined])
+    assert.deepEqual(withSchedule(lh, { dsSplScdl: [{ ...row, PZWR_ANC_DT: date }] }, '2027-01-02'), base);
+  assert.deepEqual(carryLH([lh], [plus], '2026-12-01', '2026-09-02'), [plus]);
+  const correction = { ...lh, name: '[정정공고][정정공고]' + lh.name };
+  assert.deepEqual(carryLH([correction], [plus], '2026-12-01', '2026-09-02'), [plus]);
+  for (const change of [{ noticeDate: '2026-11-01' }, { phases: [{ k: 'p1', date: '2026-11-04' }] }, { applyhomeUrl: null }])
+    assert.deepEqual(carryLH([{ ...correction, ...change }], [plus], '2026-12-01', '2026-09-02'), []);
+  assert.deepEqual(carryLH([{ ...lh, name: '일정 수정' }], [plus], '2026-12-01', '2026-09-02'), []);
+  assert.deepEqual(carryLH([lh], [plus], '2027-02-01', '2026-11-03'), []);
+}
 
 // 청년안심주택 건물 유형(youth_house.mjs): 혼합은 아파트, 도시형만 있으면 도시형, 세부가 없으면 null. 지번·도로명 구분, 도로명은 띄어쓰기와 무관하게 대조
 const { houseOf, cleanAddr, jibunOf, sameRoad } = await import('./youth_house.mjs');
@@ -304,6 +322,30 @@ assert.ok(Object.keys(fb.n).length > 0 && Object.values(fb.n).every((v) => Array
     if (seq === 315316) assert.match(item.name, /방문 1\/12/);
   }
   const one = '인터넷 접수: 2027.1.11.(월) 10:00~1.13.(수) 17:00';
+  // 다음 쪽이 열리지 않아도 기관 원문을 따로 확인할 수 있는 공고.
+  const finals = [
+    [313610, '영구임대주택 예비입주자모집 공고', '2026-11-19', 1, 1817125, '26 영구임대 예비입주자 모집공고문.pdf',
+      '신청기간:2026.11.30.(월)~2025.12.04.(금) ■ 예비입주자 발표:2027.3.25.(목)', '2027-03-25'],
+    [310041, '2026년 재개발임대주택 일반모집 공고', '2026-09-09', 1, 2485492, '2026년 재개발임대주택 입주자 모집공고.pdf',
+      '1순위(선순위)2026.9.29.(화)10:00~2026.10.2.(금)17:00 ■ 2순위(후순위)2026.10.8.(목)10:00~17:00인터넷청약 ■ 당첨자 발표일:2027.3.30.(화)15:00이후', '2027-03-30'],
+  ];
+  for (const [seq, n, type, size] of [[310650, 1, 'Ⅰ', 1098005], [310653, 2, 'Ⅱ', 1033736]]) {
+    const title = '2026년 하반기 신혼·신생아 매입임대주택' + type + ' 입주자 모집공고';
+    finals.push([seq, title, '2026-09-30', n, size, '[공고문_신혼' + n + '] ' + title + '(2026_09_30_).pdf',
+      '인터넷접수:2026.10.13.(화)10:00~2026.10.15.(목)17:00 ■ 당첨자 발표:2027.1.27.(수)18:00', '2027-01-27']);
+  }
+  for (const [seq, title, date, fileSeq, fileSize, oriFileNm, text, win] of finals) {
+    const file = { brdId: 'GS0401', fileTp: 'A', seq, fileSeq, fileSize, oriFileNm };
+    const html = '<script>initParam.downList = ' + JSON.stringify([file]) + ';</script>' +
+      '<th scope="col" colspan="3">' + title + '</th>등록일 : ' + date + ' ■ ' + text;
+    pages.set('/view.do?seq=' + seq, html);
+    const item = toShItem({ seq, title, date }, html);
+    assert.deepEqual(item.phases.at(-1), { k: 'win', date: win });
+    if (seq === 313610) assert.equal(item.phases[0].end, '2026-12-04'); // PDF 1쪽
+    if (seq === 310041) assert.equal(item.phases[1].date, '2026-10-08');
+    assert.deepEqual(carrySH([], [item], win), [item]);
+    assert.deepEqual(carrySH([], [item], '2027-04-01'), []);
+  }
   assert.deepEqual(phasesOf(one + ' ■서류심사 대상자 발표: 2027.1.26. ■당첨자 발표: 미정 ■계약: 2027.6.9.', 2026),
     [{ k: 'p1', date: '2027-01-11', end: '2027-01-13' }]);
   assert.deepEqual(phasesOf('인터넷 접수: 추후 안내 ■서류심사 대상자 발표: 2027.1.26.', 2026), []);
@@ -317,9 +359,35 @@ assert.ok(Object.keys(fb.n).length > 0 && Object.values(fb.n).every((v) => Array
   const opts = { read, pause: async () => {} };
   const result = await collectSH('2026-09-02', { ...opts, from: '2026-12-01' });
   assert.deepEqual(result.errors, ['목록 HTTP 500']);
-  assert.deepEqual(result.items.map(it => it.id).sort(), cases.map(([seq]) => 'sh-' + seq).sort());
-  assert(result.items.every(it => it.phases.length === 2));
+  assert.deepEqual(result.items.map(it => it.id).sort(), [...cases, ...finals].map(([seq]) => 'sh-' + seq).sort());
+  assert(result.items.every(it => it.phases.length === (it.id === 'sh-310041' ? 3 : 2)));
   await assert.rejects(collectSH('2026-09-02', opts), /HTTP 500/);
 }
 
 console.log('crawler check OK');
+
+// 마감 표시는 검토한 공고번호·이름·공고일·접수일이 그대로일 때만 켠다.
+for (const [id, name, noticeDate, date, end] of [
+  ['2026950104-2026950104', '선유 노블레르', '2026-12-24', '2026-12-29', '2027-01-05'],
+  ['2026910322-2026910322', '청계 노르웨이숲(15차)', '2026-12-28', '2027-01-04', '2027-01-05'],
+  ['2026850060-2026850060', '서면 지원 더뷰 드림아파트(공공지원민간임대)', '2026-12-31', '2027-01-05', '2027-01-06'],
+  ['sh-315392', '[토지지원 사회주택]유니버설디자인하우스_창동 입주자 모집 공고', '2026-12-28', '2026-12-28', '2027-01-04'],
+  ['sh-315262', '[토지지원 사회주택]유니버설디자인하우스_장안 입주자 모집 공고', '2026-12-28', '2026-12-28', '2027-01-04'],
+  ['sh-314821', '동작구 신혼부부(수요자맞춤형)주택 잔여세대 입주자 모집 공고', '2026-12-14', '2026-12-21', '2027-01-04'],
+]) {
+  const p = { k: 'p1', date, end };
+  const item = { id, name, noticeDate, phases: [p, { k: 'win', date: '2027-04-01' }] };
+  const marked = withCheckedDeadline(item);
+  assert.deepEqual(marked, { ...item, startKnown: true });
+  assert.equal(withCheckedDeadline(marked), marked);
+  for (const change of [
+    { id: id + '-2' }, { name: name + ' 정정' }, { noticeDate: '2027-01-01' },
+    { startKnown: false }, { phases: [] }, { phases: [{ ...p, date: end }] },
+    { phases: [{ ...p, end: date }] }, { phases: [{ ...p, end: null }] },
+    { phases: [{ ...p, k: 'p2' }] }, { phases: [p, { ...p, k: 'sp' }] },
+    { phases: [p, { ...p, k: 'p2' }] }
+ ]) {
+    const other = { ...item, ...change };
+    assert.equal(withCheckedDeadline(other), other);
+  }
+}

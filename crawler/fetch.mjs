@@ -4,7 +4,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { fetchYouth } from './youth.mjs';
-import { fetchLH } from './lh.mjs';
+import { fetchLH, carryLH } from './lh.mjs';
 import { fillSH, carrySH, insideSH } from './sh_review.mjs';
 import { collectSH, isRecruit } from './sh.mjs';
 import { mergeNotices, carryYouthResults } from './merge.mjs';
@@ -55,6 +55,27 @@ function url(v) {
   const s = String(v || '').trim();
   if (!s) return null;
   return /^https?:\/\//i.test(s) ? s : `http://${s}`;
+}
+
+// 청약홈 공고문과 SH 게시글에서 두 날짜를 대조한 단일 접수만 마감 표시에 포함한다.
+// 날짜 사이를 연속 접수로 해석하지 않는다. 순위별 접수와 날짜가 바뀐 정정공고는 제외한다.
+const checkedDeadlines = new Map([
+  ['2026950104-2026950104', ['선유 노블레르', '2026-12-24', '2026-12-29', '2027-01-05']],
+  ['2026910322-2026910322', ['청계 노르웨이숲(15차)', '2026-12-28', '2027-01-04', '2027-01-05']],
+  ['2026850060-2026850060', ['서면 지원 더뷰 드림아파트(공공지원민간임대)', '2026-12-31', '2027-01-05', '2027-01-06']],
+  ['sh-315392', ['[토지지원 사회주택]유니버설디자인하우스_창동 입주자 모집 공고', '2026-12-28', '2026-12-28', '2027-01-04']],
+  ['sh-315262', ['[토지지원 사회주택]유니버설디자인하우스_장안 입주자 모집 공고', '2026-12-28', '2026-12-28', '2027-01-04']],
+  ['sh-314821', ['동작구 신혼부부(수요자맞춤형)주택 잔여세대 입주자 모집 공고', '2026-12-14', '2026-12-21', '2027-01-04']],
+]);
+export function withCheckedDeadline(it) {
+  const rule = checkedDeadlines.get(it.id);
+  if (!rule || it.startKnown != null || !Array.isArray(it.phases)) return it;
+  const [name, posted, first, last] = rule;
+  const application = it.phases.filter(p => ['sp', 'p1', 'p2'].includes(p.k));
+  const p = application[0];
+  if (it.name !== name || it.noticeDate !== posted || application.length !== 1 ||
+      p.k !== 'p1' || p.date !== first || p.end !== last) return it;
+  return { ...it, startKnown: true };
 }
 
 export function toItem(row, sourceKind) {
@@ -246,14 +267,19 @@ async function main() {
   // LH 임대주택(행복주택·국민임대 등). 실패해도 나머지는 그대로 배포한다
   try {
     const inWindow = (it) => it.region && it.phases.some((p) => (p.end || p.date) >= from && p.date <= to);
-    const lh = await fetchLH(key, noticeFrom, inWindow);
+    const lh = await fetchLH(key, noticeFrom, inWindow, today, lastPublished);
+    const carried = carryLH(lh, lastPublished, from, noticeFrom);
     let kept = 0;
     const kinds = {};
     for (const it of lh) if (inWindow(it)) { items.set(it.id, it); kept++; kinds[it.kind] = (kinds[it.kind] || 0) + 1; }
+    for (const it of carried) if (!items.has(it.id)) items.set(it.id, it);
+    console.log('LH 당첨자 발표: 상세 확인 ' + lh.filter(it => it.phases.some(p => p.k === 'win')).length + '건, 이전 접수분 유지 ' + carried.length + '건');
     console.log(`LH 임대공고: ${lh.length}건 중 ${kept}건 ${JSON.stringify(kinds)} · 공고 번호 ${new Set(lh.map((i) => i.id)).size}가지 · 첫 행 항목 ${Object.keys(lh.raw?.[0] || {}).join(',')}`);
   } catch (e) {
     console.warn(`LH 임대공고 수집 실패: ${e.message}`);
     keepPrev('LH 임대공고', (it) => it.source === 'lh');
+    // 목록 자체를 못 받았을 때는 현재 표시 범위보다 뒤에 발표하는 공고도 잃지 않는다.
+    for (const it of carryLH([], lastPublished, from, from)) items.set(it.id, it);
   }
   // SH 입주자 모집공고(장기전세·매입임대·사회주택 등 — 공식 API가 없어 공고 게시판을 읽는다). 실패해도 나머지는 그대로 배포한다
   try {
@@ -279,7 +305,7 @@ async function main() {
 
   for (const it of carryYouthResults([...items.values()], lastPublished, { noticeFrom, from, to })) items.set(it.id, it);
   const t = now.toISOString().slice(0, 19);
-  const merged = mergeNotices([...items.values()]); // LH·SH 정정공고·중복 글 정리(crawler/merge.mjs)
+  const merged = mergeNotices([...items.values()]).map(withCheckedDeadline); // LH·SH 정정공고·중복 글 정리(crawler/merge.mjs)
   console.log(`중복·정정 정리: ${items.size}건 → ${merged.length}건`);
   const json = { updatedAt: `${t}+09:00`, items: merged };
   await mkdir(dirname(out), { recursive: true });

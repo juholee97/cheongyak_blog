@@ -66,6 +66,29 @@ register(313843, '2026-11-25', '2026년제2차보증금지원형장기안심주�
   final: '당첨자발표:2027.03.18.(목)14시이후', note: '3/18 14시 이후 발표 예정',
 });
 
+// 서울주거포털의 발표일과 SH 본문·첨부를 대조했다. 신청이 끝나도 최종 발표가 남은 공고다.
+// 313610 본문에는 마감 연도가 2025로 표기돼 있다. 첨부 공고문 1쪽의 2026.12.4를 쓴다.
+register(313610, '2026-11-19', '영구임대주택예비입주자모집공고', '2026-11-30', '2026-12-04', '2027-03-25', {
+  pdf: [1, 1817125], fileTitle: '26영구임대예비입주자모집공고문.pdf',
+  receipt: '신청기간:2026.11.30.(월)~2025.12.04.(금)', final: '예비입주자발표:2027.3.25.(목)',
+  note: 'SH 예비입주자 3/25 16시 발표 예정',
+});
+for (const [seq, n, type, bytes] of [[310650, 1, 'Ⅰ', 1098005], [310653, 2, 'Ⅱ', 1033736]]) {
+  const subject = '2026년하반기신혼·신생아매입임대주택' + type;
+  register(seq, '2026-09-30', subject, '2026-10-13', '2026-10-15', '2027-01-27', {
+    pdf: [n, bytes], fileTitle: '[공고문_신혼' + n + ']' + subject + '입주자모집공고(2026_09_30_).pdf',
+    receipt: '인터넷접수:2026.10.13.(화)10:00~2026.10.15.(목)17:00',
+    final: '당첨자발표:2027.1.27.(수)18:00', note: '1/27 18시 발표 예정',
+  });
+}
+// 2순위는 311200의 실제 37개 단지 접수 안내도 대조했다. 1순위와 떨어진 하루다.
+register(310041, '2026-09-09', '2026년재개발임대주택일반모집공고', '2026-09-29', '2026-10-02', '2027-03-30', {
+  pdf: [1, 2485492], fileTitle: '2026년재개발임대주택입주자모집공고.pdf',
+  receipt: '1순위(선순위)2026.9.29.(화)10:00~2026.10.2.(금)17:00',
+  later: ['2026-10-08'], laterProof: '2순위(후순위)2026.10.8.(목)10:00~17:00인터넷청약',
+  final: '당첨자발표일:2027.3.30.(화)15:00이후', note: '3/30 15시 이후 발표 예정',
+});
+
 // 게시판의 다음 쪽이 열리지 않을 때도 공고번호로 원문을 읽을 수 있다.
 // 접수·발표가 모두 끝난 공고나 수집 기간 밖의 공고를 새로 가져오지 않는다.
 export function onlineSHIds(noticeFrom, from) {
@@ -89,6 +112,10 @@ function matchSource(rule, item, raw, t) {
       f.fileTp === 'A' && Number(f.fileSeq) === seq && Number(f.fileSize) === bytes);
     if (!file) return false;
     const name = compact(file.oriFileNm || '');
+    if (rule.fileTitle) {
+      return name === rule.fileTitle && body.includes(rule.receipt) && body.includes(rule.final) &&
+        (!rule.laterProof || body.includes(rule.laterProof)) && !/발표(?:일|일정)?(?:이)?(?:변경|연기)/.test(body);
+    }
     if (!rule.pdf) return name === '[' + rule.subject + ']SH특화형매입임대주택(청년)입주자모집공고문_' + rule.posted.replaceAll('-', '') + '.pdf';
     return name.includes(rule.subject) && /공고문.*\.pdf$/i.test(name) && body.includes('공급호수:' + rule.supply) &&
       body.includes(rule.receipt) && (!rule.visit || body.includes(rule.visit)) && body.includes(rule.final) &&
